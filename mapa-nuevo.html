@@ -1,0 +1,3206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mapa Comunal de Colina — Auditoría Completa Verificada v16.7 (Panel Dinámico Online/Offline)</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-hover: #334155;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --salud: #ef4444;
+      --liceo: #3b82f6;
+      --colegio: #10b981;
+      --jardin: #f59e0b;
+      --salacuna: #ec4899;
+      --club: #8b5cf6;
+      --transporte: #06b6d4;
+      --plaza: #65a30d;
+      --iglesia: #ea580c;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { display: flex; height: 100vh; background: var(--bg); color: var(--text); overflow: hidden; }
+
+    /* Panel lateral ocultable y desplegable */
+    #sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 410px;
+      max-width: 100vw;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      z-index: 1050;
+      box-shadow: 4px 0 22px rgba(0, 0, 0, 0.48);
+      transform: translateX(-100%);
+      transition: transform 0.26s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    body.sidebar-open #sidebar {
+      transform: translateX(0);
+    }
+
+    .header { padding: 14px 16px; border-bottom: 1px solid var(--border); background: #0b1120; }
+    .header-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .header h1 { font-size: 1.05rem; font-weight: 700; color: #fff; }
+    .header p { font-size: 0.76rem; color: var(--muted); margin-top: 3px; }
+    .header-btns { display: flex; align-items: center; gap: 6px; }
+    #btnLock { border: 1px solid var(--border); background: #1e293b; color: #fbbf24; padding: 6px 10px; border-radius: 8px; font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    #btnLock.unlocked { background: #065f46; color: #6ee7b7; border-color: #10b981; }
+    #btnCloseSidebar { border: 1px solid var(--border); background: #1e293b; color: #cbd5e1; padding: 6px 9px; border-radius: 8px; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+    #btnCloseSidebar:hover { background: #334155; color: #fff; }
+
+    .controls { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+    #searchInput { width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.85rem; }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .filter-btn { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: #0f172a; color: var(--muted); font-size: 0.76rem; cursor: pointer; display: flex; align-items: center; gap: 5px; font-weight: 600; }
+    .filter-btn.active { background: #334155; color: #fff; border-color: var(--accent); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .act-btn { padding: 6px 4px; border-radius: 7px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.74rem; cursor: pointer; font-weight: 600; text-align: center; }
+    .act-btn:hover { background: var(--panel-hover); }
+
+    .status-bar { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.72rem; color: var(--muted); padding: 6px 14px; background: #131c31; border-bottom: 1px solid var(--border); }
+    #netBadge { font-weight: 700; padding: 2px 7px; border-radius: 999px; font-size: 0.68rem; }
+    #netBadge.online { background: #064e3b; color: #6ee7b7; }
+    #netBadge.offline { background: #78350f; color: #fcd34d; }
+
+    .temp-banner {
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      background: rgba(2, 132, 199, 0.18);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.35);
+      font-size: 0.75rem;
+      color: #bae6fd;
+    }
+    .pin-btn {
+      padding: 3px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--accent);
+      background: #0284c7;
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .pin-btn:hover { background: #0369a1; }
+
+    #placeList { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .place-card { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; transition: 0.15s; }
+    .place-card:hover { border-color: var(--accent); background: #162038; }
+    .place-card.selected-card {
+      border-color: var(--accent);
+      background: #172544;
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+    .badge { display: inline-block; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; padding: 2px 7px; border-radius: 6px; margin-bottom: 4px; }
+    .place-title { font-size: 0.9rem; font-weight: 700; color: #f1f5f9; }
+    .place-addr { font-size: 0.78rem; color: #cbd5e1; margin-top: 3px; }
+    .place-meta { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); margin-top: 5px; }
+
+    #map-wrap { flex: 1; position: relative; width: 100%; height: 100%; overflow: hidden; }
+    #map { width: 100%; height: 100%; background: #edeae2; position: relative; }
+
+    /* Barra superior flotante: botón abrir/ocultar panel + buscador de calles */
+    .map-top-controls {
+      position: absolute;
+      top: 12px;
+      left: 54px;
+      z-index: 950;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      transition: left 0.26s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    #btnToggleSidebar {
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.94);
+      color: #f8fafc;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    #btnToggleSidebar:hover {
+      border-color: var(--accent);
+      background: #1e293b;
+    }
+    #btnToggleSidebar.active {
+      border-color: var(--accent);
+      background: #0f172a;
+      color: #7dd3fc;
+    }
+    .map-search-bar {
+      display: flex;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.92);
+      padding: 6px 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    }
+    .map-search-bar input { width: 245px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--border); background: #0f172a; color: #fff; font-size: 0.78rem; }
+    .map-search-bar button { padding: 5px 10px; border-radius: 6px; border: none; background: #0284c7; color: #fff; font-size: 0.76rem; font-weight: 600; cursor: pointer; }
+
+    /* Desplazar controles del mapa cuando el panel está abierto en escritorio */
+    .leaflet-top.leaflet-left, #offlineZoomBox {
+      transition: left 0.26s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    @media (min-width: 769px) {
+      body.sidebar-open .leaflet-top.leaflet-left,
+      body.sidebar-open #offlineZoomBox {
+        left: 422px !important;
+      }
+      body.sidebar-open .map-top-controls {
+        left: 464px;
+      }
+    }
+    @media (max-width: 768px) {
+      .map-search-bar input { width: 150px; }
+    }
+
+    .legend { position: absolute; bottom: 20px; right: 14px; background: rgba(15, 23, 42, 0.92); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; z-index: 900; font-size: 0.75rem; color: #e2e8f0; }
+    .legend h4 { font-size: 0.78rem; margin-bottom: 6px; color: #fff; }
+    .legend-item { display: flex; align-items: center; gap: 7px; margin: 3px 0; }
+    .custom-pin { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; font-weight: 700; }
+    .popup-box { color: #0f172a; min-width: 245px; max-width: 310px; }
+    .popup-box h3 { font-size: 0.95rem; margin-bottom: 4px; }
+    .popup-box p { font-size: 0.8rem; margin: 2px 0; }
+    .popup-actions { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .popup-btn { padding: 4px 8px; border-radius: 5px; border: none; background: #2563eb; color: #fff; font-size: 0.74rem; cursor: pointer; text-decoration: none; display: inline-block; }
+    .popup-btn.gmaps { background: #059669; }
+    .popup-btn.del { background: #dc2626; }
+
+    /* Offline Canvas Map UI */
+    #offlineZoomBox { position: absolute; top: 12px; left: 12px; z-index: 950; display: flex; flex-direction: column; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.3); border: 1px solid #cbd5e1; }
+    #offlineZoomBox button { width: 32px; height: 32px; border: none; background: #fff; color: #0f172a; font-size: 18px; font-weight: 700; cursor: pointer; border-bottom: 1px solid #e2e8f0; }
+    #offlineZoomBox button:hover { background: #f1f5f9; }
+    #offlinePopup { position: absolute; z-index: 960; background: #fff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.28); border: 1px solid #cbd5e1; display: none; }
+    #offlinePopupClose { position: absolute; top: 8px; right: 10px; border: none; background: transparent; font-size: 16px; color: #64748b; cursor: pointer; font-weight: 700; }
+    #offlineScale { position: absolute; bottom: 10px; left: 12px; z-index: 900; background: rgba(255,255,255,0.88); color: #0f172a; font-size: 11px; padding: 2px 8px; border-left: 2px solid #0f172a; border-right: 2px solid #0f172a; border-bottom: 2px solid #0f172a; font-weight: 600; }
+    @media print {
+      #sidebar { position: static !important; transform: none !important; width: 320px; }
+      .controls, #btnLock, #btnCloseSidebar, .map-top-controls, .temp-banner { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="header">
+      <div class="header-top">
+        <div>
+          <h1>Mapa Comunal de Colina</h1>
+          <p>102 puntos autocontenidos + límite urbano (v16.7)</p>
+        </div>
+        <div class="header-btns">
+          <button id="btnLock" title="Alternar bloqueo de edición">🔒 Bloqueado</button>
+          <button id="btnCloseSidebar" title="Ocultar panel">✕</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <input type="text" id="searchInput" placeholder="🔍 Filtrar establecimiento, calle o sector..." />
+      <div class="filters">
+        <button class="filter-btn active" data-cat="all">Todos</button>
+        <button class="filter-btn" data-cat="salud"><span class="dot" style="background:var(--salud)"></span>Centros de Salud</button>
+        <button class="filter-btn" data-cat="liceo"><span class="dot" style="background:var(--liceo)"></span>Liceos</button>
+        <button class="filter-btn" data-cat="colegio"><span class="dot" style="background:var(--colegio)"></span>Colegios</button>
+        <button class="filter-btn" data-cat="jardin"><span class="dot" style="background:var(--jardin)"></span>Jardines</button>
+        <button class="filter-btn" data-cat="salacuna"><span class="dot" style="background:var(--salacuna)"></span>Salas Cuna</button>
+        <button class="filter-btn" data-cat="club"><span class="dot" style="background:var(--club)"></span>Clubes Adulto Mayor</button>
+        <button class="filter-btn" data-cat="transporte"><span class="dot" style="background:var(--transporte)"></span>Transporte</button>
+        <button class="filter-btn" data-cat="plaza"><span class="dot" style="background:var(--plaza)"></span>Plazas y Parques</button>
+        <button class="filter-btn" data-cat="iglesia"><span class="dot" style="background:var(--iglesia)"></span>Iglesias</button>
+      </div>
+      <div class="actions">
+        <button class="act-btn" id="btnAdd">+ Nuevo Punto</button>
+        <button class="act-btn" id="btnExport">💾 Exportar JSON</button>
+        <button class="act-btn" id="btnImport">📂 Importar</button>
+        <button class="act-btn" id="btnReset">🔄 Restaurar</button>
+      </div>
+      <input type="file" id="fileInput" accept=".json" style="display:none" />
+    </div>
+
+    <div class="status-bar">
+      <span id="countLabel">Mostrando 0 establecimientos</span>
+      <span id="netBadge" class="online">Verificando...</span>
+      <span id="modeLabel">Modo lectura</span>
+    </div>
+
+    <div id="tempPanelBanner" class="temp-banner">
+      <span>👁️ Vista temporal de ubicación</span>
+      <button id="btnPinPanel" class="pin-btn" title="Mantener el panel abierto al salir de la ubicación">📌 Fijar panel</button>
+    </div>
+
+    <div id="placeList"></div>
+  </aside>
+
+  <div id="map-wrap">
+    <div class="map-top-controls">
+      <button id="btnToggleSidebar" title="Abrir u ocultar el panel lateral">☰ Abrir Panel</button>
+      <div class="map-search-bar">
+        <input type="text" id="streetSearchInput" placeholder="Ir a calle en Colina (ej: Ruiz Tagle 123)..." />
+        <button id="btnStreetSearch">Ir</button>
+        <button id="btnFitBoundary" style="background:#d93025" title="Encuadrar límite urbano de Colina">Límite</button>
+        <button id="btnFitColorado" style="background:#0d9488" title="Encuadrar Sector 3 - El Colorado (PRCC)">El Colorado</button>
+        <button id="btnFitChacabuco" style="background:#ea580c" title="Encuadrar Sector Chacabuco (Norte)">Chacabuco</button>
+      </div>
+    </div>
+    <main id="map"></main>
+    <div class="legend">
+      <h4>Establecimientos Verificados</h4>
+      <div class="legend-item"><span class="dot" style="background:var(--salud)"></span>Centros de Salud (CESFAM / SAR / COSAM / Postas)</div>
+      <div class="legend-item"><span class="dot" style="background:var(--liceo)"></span>Liceos</div>
+      <div class="legend-item"><span class="dot" style="background:var(--colegio)"></span>Colegios y Escuelas</div>
+      <div class="legend-item"><span class="dot" style="background:var(--jardin)"></span>Jardines Infantiles</div>
+      <div class="legend-item"><span class="dot" style="background:var(--salacuna)"></span>Salas Cuna</div>
+      <div class="legend-item"><span class="dot" style="background:var(--club)"></span>Clubes de Adulto Mayor</div>
+      <div class="legend-item"><span class="dot" style="background:var(--transporte)"></span>Transporte (Terminales / Colectivos / Taxis)</div>
+      <div class="legend-item"><span class="dot" style="background:var(--plaza)"></span>Plazas y Parques Comunales</div>
+      <div class="legend-item"><span class="dot" style="background:var(--iglesia)"></span>Iglesias y Capillas</div>
+      <div class="legend-item" style="margin-top:6px;padding-top:5px;border-top:1px solid #334155"><span style="display:inline-block;width:16px;border-top:3.5px dotted #d93025"></span>Límite Urbano Colina (Google Maps)</div>
+      <div class="legend-item"><span style="display:inline-block;width:16px;border-top:3px dashed #0d9488"></span>Sector 3 - El Colorado (PRCC 12 vértices A13a/A13b)</div>
+      <div class="legend-item"><span style="display:inline-block;width:16px;border-top:3px dashed #ea580c"></span>Sector Chacabuco (Norte - 7 vértices C1–C7)</div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // DATOS 100% AUTOCONTENIDOS EN ESTE HTML (NO DEPENDE DE ARCHIVOS .JSON)
+    // =========================================================================
+    const STORAGE_KEY = 'mapa_colina_establecimientos_v20_autocontenido';
+
+    const INITIAL_PLACES = [
+  {
+    "id": "salud-cesfam-colina",
+    "name": "CESFAM Colina",
+    "category": "salud",
+    "address": "Alpatacal 0540, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.20613,
+    "lng": -70.67098,
+    "phone": "800 719 200",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJj6fepLS7YpYRvf-p4ftMf4c",
+    "notes": "Calibrado con Google Maps al oriente de Costa Azul / sur de Alpatacal. Horario: L-V 08:30–20:30, Sáb 09:00–14:00."
+  },
+  {
+    "id": "salud-sar-colina",
+    "name": "SAR Servicio de Urgencia de Colina",
+    "category": "salud",
+    "address": "Caletera Ote. Gral. San Martín 077, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.20636,
+    "lng": -70.67698,
+    "phone": "(2) 2844 5026",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=SAR+Servicio+de+Urgencia+de+Colina",
+    "notes": "Servicio de Atención Primaria de Urgencia de Alta Resolutividad (atención 24 horas), al poniente de Calle La Barca."
+  },
+  {
+    "id": "salud-cesfam-esmeralda",
+    "name": "Centro de Salud Familiar Esmeralda",
+    "category": "salud",
+    "address": "Caletera Ote. Gral. San Martín 2800, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.18435,
+    "lng": -70.65325,
+    "phone": "(2) 2844 5833",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJEes19_a6YpYRJ_owRG7MeQs",
+    "notes": "Atención primaria y urgencia SAPU 24 horas en sector Esmeralda."
+  },
+  {
+    "id": "salud-cosam-colina",
+    "name": "COSAM Colina",
+    "category": "salud",
+    "address": "Calle La Barca 0269, Colina",
+    "sector": "Colina Centro-Oriente",
+    "lat": -33.2071,
+    "lng": -70.67589,
+    "phone": "(2) 2617 6918",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ_RYs9Ku7YpYR3YqyNsPinNQ",
+    "notes": "Ubicado sobre Calle La Barca 0269, al sur de Calle Alpatacal."
+  },
+  {
+    "id": "salud-centro-medico-colina-salud",
+    "name": "Centro Médico Colina Salud",
+    "category": "salud",
+    "address": "Caletera Ote. Gral. San Martín 068, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.20547,
+    "lng": -70.67693,
+    "phone": "(2) 2836 5700",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=Centro+Medico+Colina+Salud,+Colina",
+    "notes": "Calibrado con Google Maps en costado poniente de Caletera Ote. Gral. San Martín, entre Av. Concepción y Alpatacal. Horario: L-V 08:00–20:00, Sáb 08:00–14:00."
+  },
+  {
+    "id": "salud-posta-los-ingleses",
+    "name": "Posta de Salud Rural Los Ingleses",
+    "category": "salud",
+    "address": "Hermanos Carrera 91, Chicureo, Colina",
+    "sector": "Chicureo / Los Ingleses",
+    "lat": -33.267,
+    "lng": -70.67895,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ1Z-icAW5YpYR6gzkVUrzueE",
+    "notes": "Posta rural en Hermanos Carrera 91, sector Los Ingleses, Chicureo."
+  },
+  {
+    "id": "salud-posta-santa-marta-liray",
+    "name": "Posta de Salud Rural Santa Marta de Liray",
+    "category": "salud",
+    "address": "Liray 1120, Colina",
+    "sector": "Santa Marta de Liray",
+    "lat": -33.2408,
+    "lng": -70.7364,
+    "phone": "(2) 2745 1398",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJMU7J7x68YpYRLqp_18u6q9o",
+    "notes": "Ubicada en Liray 1120, inmediatamente al sur del Liceo Bicentenario Santa Teresa de Los Ándes."
+  },
+  {
+    "id": "salud-posta-las-canteras",
+    "name": "Posta de Salud Rural Las Canteras",
+    "category": "salud",
+    "address": "Av. Fermín Vergara 159, Chicureo, Colina",
+    "sector": "Las Canteras / Chicureo",
+    "lat": -33.304213,
+    "lng": -70.688945,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ5bKGXJS4YpYRfKEDIl9yS1s",
+    "notes": "Posta rural en Av. Fermín Vergara 159, Las Canteras."
+  },
+  {
+    "id": "salud-posta-el-colorado",
+    "name": "Posta de Salud Rural El Colorado",
+    "category": "salud",
+    "address": "El Colorado 2351, Colina",
+    "sector": "El Colorado",
+    "lat": -33.07366,
+    "lng": -70.72038,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/@-33.0739081,-70.7204383,3a,75y,11.16h,90.3t/data=!3m7!1e1!3m5!1sVad2CxyME3fPoE4UM7E2fA!2e0!6shttps:%2F%2Fstreetviewpixels-pa.clients6.google.com%2Fv1%2Fthumbnail%3Fcb_client%3Dmaps_sv.tactile%26w%3D900%26h%3D600%26pitch%3D-0.29768871264209906%26panoid%3DVad2CxyME3fPoE4UM7E2fA%26yaw%3D11.160241462646582!7i16384!8i8192",
+    "notes": "Calibrada con Google Street View (mar 2024) en El Colorado 2351, frente a paso peatonal en el centro de la localidad.",
+    "estado": "ok"
+  },
+  {
+    "id": "salud-posta-chacabuco",
+    "name": "Posta de Salud Rural Chacabuco",
+    "category": "salud",
+    "address": "Camino El Olivar s/n (Alt. Autopista Los Libertadores Km 42), Chacabuco, Colina",
+    "sector": "Chacabuco",
+    "lat": -33.029146,
+    "lng": -70.694412,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place/Posta+de+Salud+Rural+Chacabuco/@-33.0291327,-70.6969496,17z/data=!4m6!3m5!1s0x9662a6dd72fad34d:0x7bb4b2417a36e520!8m2!3d-33.0291462!4d-70.6944122!16s%2Fg%2F11g8bw_1p7",
+    "notes": "Calibrada con Google Maps (Plus Code X8C4+86) en Camino El Olivar, sector Chacabuco (al oriente de Ruta 57). Horario: L-V 09:00–17:00.",
+    "estado": "ok"
+  },
+  {
+    "id": "liceo-rigoberto-fontt",
+    "name": "Liceo Polivalente Rigoberto Fontt",
+    "category": "liceo",
+    "address": "Ignacio Carrera Pinto 450 / Av. Fontt 512, Colina",
+    "sector": "Colina Norte / Población Fontt",
+    "lat": -33.19655,
+    "lng": -70.67465,
+    "phone": "(2) 2844 1435",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJhV1r5Ku7YpYRbwbpJpypTOM",
+    "notes": "Calibrado en esquina de Av. Fontt 512 con Ignacio Carrera Pinto 450.",
+    "estado": "ok"
+  },
+  {
+    "id": "liceo-esmeralda",
+    "name": "Liceo Esmeralda",
+    "category": "liceo",
+    "address": "Caletera Ote. Gral. San Martín Km 31, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.18445,
+    "lng": -70.65155,
+    "phone": "(2) 2844 1835",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJczarfva6YpYR4BSOeJHL0YQ",
+    "notes": "Liceo municipal en Caletera Ote. Gral. San Martín Km 31, sector Esmeralda."
+  },
+  {
+    "id": "liceo-santa-teresa-andes",
+    "name": "Liceo Bicentenario Santa Teresa de Los Ándes",
+    "category": "liceo",
+    "address": "Cam. Al Cerro s/n, Santa Marta de Liray, Colina",
+    "sector": "Santa Marta de Liray",
+    "lat": -33.23875,
+    "lng": -70.73625,
+    "phone": "(2) 2702 9904",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJQUk06R68YpYRt5AxPO_aRM4",
+    "notes": "Calibrado con Plus Code Q767+F5 de Google Maps sobre Camino Al Cerro, al norte de Liray."
+  },
+  {
+    "id": "liceo-peldehue",
+    "name": "Liceo Peldehue",
+    "category": "liceo",
+    "address": "Cam. Termas de Colina s/n, Peldehue, Colina",
+    "sector": "Peldehue",
+    "lat": -33.1753,
+    "lng": -70.6412,
+    "phone": "(2) 2844 2579",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJYxQuXo66YpYRJUCF5Za-NJQ",
+    "notes": "Ubicado sobre Camino Termas de Colina, sector Peldehue."
+  },
+  {
+    "id": "liceo-bicentenario-chacabuco",
+    "name": "Liceo Bicentenario Chacabuco",
+    "category": "liceo",
+    "address": "Pasaje Aconcagua 315, Colina",
+    "sector": "Colina Centro-Norte",
+    "lat": -33.20042,
+    "lng": -70.678737,
+    "phone": "(2) 2860 1345",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJjQd9JbC7YpYRBW_Rxqh3UkM",
+    "notes": "Calibrado con Google Maps al oriente de Calle Aconcagua, sector Pasaje Aconcagua 315.",
+    "estado": "ok"
+  },
+  {
+    "id": "liceo-ceia-pukara",
+    "name": "Centro Educacional Integral Pukara",
+    "category": "liceo",
+    "address": "Ruiz Tagle 70, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.20467,
+    "lng": -70.67845,
+    "phone": "9 2953 1277",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJq_4THLG7YpYRNPPzJJlWaKc",
+    "notes": "Calibrado con Google Maps sobre Calle Ruiz Tagle 70 (al norte de Ruiz Tagle 123). Horario: L-J 08:00–17:45, Vie 08:00–17:00."
+  },
+  {
+    "id": "colegio-inmaculada-concepcion",
+    "name": "Escuela Básica Inmaculada Concepción",
+    "category": "colegio",
+    "address": "Ruiz Tagle 123, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.20493,
+    "lng": -70.67852,
+    "phone": "9 5716 0562",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ-3TfHbG7YpYRIaR4MnpMo-A",
+    "notes": "Calibrada con Google Maps en costado poniente de Calle Ruiz Tagle 123, al sur de Av. Concepción. Horario: L-V 08:00–18:45."
+  },
+  {
+    "id": "colegio-marcos-goycoolea",
+    "name": "Escuela Básica Marcos Goycoolea Cortés",
+    "category": "colegio",
+    "address": "María Ester Fuenzalida 407, Colina",
+    "sector": "Colina Centro-Oriente",
+    "lat": -33.20814,
+    "lng": -70.67872,
+    "phone": "44 304 9623",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=Colegio+Marcos+Goycoolea+Cortes,+Maria+Ester+Fuenzalida,+Colina",
+    "notes": "Calibrada con Google Maps en esquina nororiente de Caletera Ote. Gral. San Martín con María Ester Fuenzalida (Q8RC+VF)."
+  },
+  {
+    "id": "colegio-elsa-ulrich-jara",
+    "name": "Escuela de Lenguaje Elsa Ulrich Jara",
+    "category": "colegio",
+    "address": "Navidad 510, Colina",
+    "sector": "Colina Centro-Oriente",
+    "lat": -33.2089,
+    "lng": -70.67403,
+    "phone": "9 8157 8191",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJMeuHT7S7YpYR5S5lrQpSKlM",
+    "notes": "Calibrada con Google Maps sobre Calle Navidad 510, al oriente de Calle La Barca. Horario: L-V 08:15–17:00."
+  },
+  {
+    "id": "colegio-saint-mary",
+    "name": "Saint Mary School Colina",
+    "category": "colegio",
+    "address": "Concepción 0115, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.20482,
+    "lng": -70.67489,
+    "phone": "(2) 2844 2049",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=Saint+Mary+School+Colina",
+    "notes": "Calibrado con Google Maps inmediatamente al sur de Av. Concepción, al oriente de Av. Fontt. Horario: L-V 09:00–16:00."
+  },
+  {
+    "id": "colegio-pablo-neruda",
+    "name": "Colegio Premio Nobel Pablo Neruda",
+    "category": "colegio",
+    "address": "Diez 850 (Pasaje Diez 861), Colina",
+    "sector": "Colina Norte",
+    "lat": -33.19785,
+    "lng": -70.6738,
+    "phone": "(2) 2844 2070",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJi6O2Dqy7YpYRFvr0WS-GR4U",
+    "notes": "Ubicado en Calle Diez 850, Colina."
+  },
+  {
+    "id": "colegio-abersan",
+    "name": "Colegio Abersan",
+    "category": "colegio",
+    "address": "Sotomayor 120, Esmeralda, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.18193,
+    "lng": -70.65432,
+    "phone": "9 2081 5592",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ6wUbLPe6YpYRDbRwuK4O5Bs",
+    "notes": "Colegio particular subvencionado en Sotomayor 120, Esmeralda."
+  },
+  {
+    "id": "colegio-reina-norte",
+    "name": "Escuela Básica Reina Norte",
+    "category": "colegio",
+    "address": "Pasaje Aconcagua 2381, Reina Norte, Colina",
+    "sector": "Reina Norte",
+    "lat": -33.1872,
+    "lng": -70.6898,
+    "phone": "9 5006 7064",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJYZ5TaQS7YpYRSW4FcmrLlnY",
+    "notes": "Ubicada en Pasaje Aconcagua 2381, sector Reina Norte."
+  },
+  {
+    "id": "colegio-valle-verde",
+    "name": "Escuela Básica Valle Verde de Colina",
+    "category": "colegio",
+    "address": "Esmeralda 1963, Colina",
+    "sector": "Esmeralda / Valle Verde",
+    "lat": -33.18104,
+    "lng": -70.67122,
+    "phone": "(2) 3252 1493",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJlSi19Pq6YpYR3yLQ7NttzE4",
+    "notes": "Ubicada en Calle Esmeralda 1963."
+  },
+  {
+    "id": "colegio-terramonte",
+    "name": "Colegio Terramonte",
+    "category": "colegio",
+    "address": "Esmeralda 1495, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.179507,
+    "lng": -70.661525,
+    "phone": "(2) 6337 4567",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.179507,-70.661525",
+    "notes": "Ubicado sobre Calle Esmeralda 1495, sector Esmeralda. Coordenadas y teléfono corregidos (estado: ok).",
+    "estado": "ok"
+  },
+  {
+    "id": "colegio-san-antonio",
+    "name": "Colegio San Antonio de Colina",
+    "category": "colegio",
+    "address": "San Antonio de Comaico, Colina",
+    "sector": "Comaico / Sur",
+    "lat": -33.2122,
+    "lng": -70.6762,
+    "phone": "9 6150 1079",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJJyvuI1a6YpYR5kW3LFNx55M",
+    "notes": "Ubicado en San Antonio de Comaico, Colina."
+  },
+  {
+    "id": "colegio-instituto-san-miguel",
+    "name": "Instituto San Miguel",
+    "category": "colegio",
+    "address": "Calle San Miguel, Colina",
+    "sector": "San Miguel",
+    "lat": -33.210313,
+    "lng": -70.695063,
+    "phone": "(2) 2844 2902",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.210313,-70.695063",
+    "notes": "Calibrado con Google Maps (Plus Code Q8Q3+VX) en Calle San Miguel. Horario: cierra a las 17:30 hrs.",
+    "estado": "ok"
+  },
+  {
+    "id": "colegio-san-francisco-asis",
+    "name": "Escuela San Francisco de Asís",
+    "category": "colegio",
+    "address": "Hnos. Carrera 73-79, Chicureo, Colina",
+    "sector": "Chicureo / Los Ingleses",
+    "lat": -33.264,
+    "lng": -70.6786,
+    "phone": "2 2813 7590",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ778Cpw-5YpYR8tDQhA2Onhw",
+    "notes": "Ubicada en Hermanos Carrera 73-79, sector Los Ingleses, Chicureo."
+  },
+  {
+    "id": "colegio-el-sembrador",
+    "name": "Colegio Polivalente Sembrador",
+    "category": "colegio",
+    "address": "Concepción 0264 / C. Domingo Silva, Colina",
+    "sector": "Colina Centro-Oriente",
+    "lat": -33.20394,
+    "lng": -70.67265,
+    "phone": "(2) 3278 9900",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJYSRDrLG7YpYRbcm2z9uBSSs",
+    "notes": "Calibrado con Google Maps al norte de Av. Concepción, costado poniente de Calle Domingo Silva. Horario: L-V 08:00–17:00."
+  },
+  {
+    "id": "jardin-los-tres-ositos",
+    "name": "Jardín Infantil Los Tres Ositos",
+    "category": "jardin",
+    "address": "Esmeralda 493, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.18193,
+    "lng": -70.65142,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJU-tVHQC7YpYR3U4HmKAffxI",
+    "notes": "Jardín infantil Fundación Integra en Calle Esmeralda 493."
+  },
+  {
+    "id": "jardin-carrusel-lo-seco",
+    "name": "Jardín Infantil Carrusel de las Américas",
+    "category": "jardin",
+    "address": "Rodrigo de Triana 1660, Sector Lo Seco, Colina",
+    "sector": "Población Las Américas / Lo Seco",
+    "lat": -33.19213,
+    "lng": -70.6689,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJYz1YLKu7YpYRoKzaclgz7Yw",
+    "notes": "Ubicado en Rodrigo de Triana, sector Lo Seco / Las Américas."
+  },
+  {
+    "id": "jardin-arca-de-noe",
+    "name": "Sala Cuna y Jardín Arca de Noé",
+    "category": "jardin",
+    "address": "El Monte 116, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.1992,
+    "lng": -70.6726,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ3_cPfrK7YpYRJ5ViI-899R4",
+    "notes": "Establecimiento JUNJI en calle El Monte 116."
+  },
+  {
+    "id": "jardin-rayito-de-sol",
+    "name": "Jardín Infantil Rayito De Sol",
+    "category": "jardin",
+    "address": "Francisco Flores del Campo 935, Colina",
+    "sector": "Colina Centro-Norte",
+    "lat": -33.19635,
+    "lng": -70.66895,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJSUDcs6y7YpYR6pixMk1y7lE",
+    "notes": "Jardín infantil VTF en Francisco Flores del Campo 935."
+  },
+  {
+    "id": "jardin-antilaf",
+    "name": "Jardín Infantil Antilaf",
+    "category": "jardin",
+    "address": "Vista Hermosa 412, Colina",
+    "sector": "Colina Centro-Oriente",
+    "lat": -33.2036,
+    "lng": -70.6673,
+    "phone": "(85) 742 5999",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJaRKgd026YpYRmFt3sGyTft0",
+    "notes": "Ubicado sobre Calle Vista Hermosa 412, Colina."
+  },
+  {
+    "id": "jardin-rayen",
+    "name": "Jardín Infantil Rayén",
+    "category": "jardin",
+    "address": "San Alberto 0472, Colina",
+    "sector": "Colina Centro-Sur",
+    "lat": -33.20945,
+    "lng": -70.6782,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJlX6N0bW7YpYRbWEWBYzZcsU",
+    "notes": "Ubicado sobre Calle San Alberto 0472, al sur de María Ester Fuenzalida."
+  },
+  {
+    "id": "jardin-mi-campito-colorado",
+    "name": "Jardín Infantil Mi Campito",
+    "category": "jardin",
+    "address": "Lo Seco 288, Colina",
+    "sector": "Sector Lo Seco",
+    "lat": -33.19125,
+    "lng": -70.6648,
+    "phone": "9 6300 7493",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJIcsbKFS6YpYRp-hn7NEsOIs",
+    "notes": "Ubicado en Lo Seco 288, Colina."
+  },
+  {
+    "id": "salacuna-ninito-jesus-praga",
+    "name": "Sala Cuna y Jardín Infantil Niñito Jesús de Praga",
+    "category": "salacuna",
+    "address": "Canela 671, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.200082,
+    "lng": -70.679735,
+    "phone": "9 7769 2883",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ-7fTgK-7YpYR82TW6aJoRoI",
+    "notes": "Calibrada con Google Maps en Calle Canela 671 (sector Poleo / Cedro / Boldo).",
+    "estado": "ok"
+  },
+  {
+    "id": "salacuna-santa-teresita",
+    "name": "Sala Cuna Santa Teresita de los Andes",
+    "category": "salacuna",
+    "address": "Rayén Quitral 1308, Colina",
+    "sector": "Población Las Américas / Claudio Arrau",
+    "lat": -33.19335,
+    "lng": -70.6675,
+    "phone": "9 8137 5611",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ3_CjwVS6YpYRU1QBYySSiDE",
+    "notes": "Sala cuna JUNJI en Rayén Quitral 1308, sector Población Las Américas."
+  },
+  {
+    "id": "salacuna-cerritos-esmeralda",
+    "name": "Sala Cuna y Jardín Infantil Cerritos de Esmeralda",
+    "category": "salacuna",
+    "address": "Eduardo Barrios 1853, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.18115,
+    "lng": -70.6682,
+    "phone": "9 8137 5742",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJ8bbio_26YpYRfvJ5U5orSyg",
+    "notes": "Sala cuna y jardín infantil en Eduardo Barrios 1853, Esmeralda."
+  },
+  {
+    "id": "salacuna-angel-guarda",
+    "name": "Jardín Infantil Ángel de la Guarda",
+    "category": "salacuna",
+    "address": "María Ester Fuenzalida 201, Colina",
+    "sector": "Colina Centro-Oriente",
+    "lat": -33.20795,
+    "lng": -70.67589,
+    "phone": "(2) 2860 2613",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJabk-o7a7YpYRTOfIBpin1sk",
+    "notes": "Ubicado en Calle María Ester Fuenzalida 201 esquina Calle La Barca."
+  },
+  {
+    "id": "salacuna-bambi",
+    "name": "Sala Cuna y Jardín Infantil Bambi",
+    "category": "salacuna",
+    "address": "Calle Cardenal José María Caro 0143, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.20789,
+    "lng": -70.68042,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJa6a-Xre7YpYRWL62v0OHVoQ",
+    "notes": "Registro local en Calle Cardenal José María Caro 0143, Colina (sin ficha pública activa verificable en Google Maps)."
+  },
+  {
+    "id": "salacuna-san-benito",
+    "name": "Sala Cuna San Benito",
+    "category": "salacuna",
+    "address": "San Pedro de Atacama 2150, Colina",
+    "sector": "Esmeralda / Reina Norte",
+    "lat": -33.18465,
+    "lng": -70.67515,
+    "phone": "",
+    "gmapsUrl": "https://www.google.com/maps/place//data=!4m2!3m1!19sChIJgX9JVwG7YpYR5kWxURe8JLg",
+    "notes": "Ubicada en San Pedro de Atacama 2150, Colina."
+  },
+  {
+    "id": "club-tango-la-vida-es-un-tango",
+    "name": "Club de Tango La Vida es un Tango",
+    "category": "club",
+    "address": "Colegio Premio Nobel Pablo Neruda, Colina",
+    "sector": "Colina Norte",
+    "lat": -33.19785,
+    "lng": -70.6738,
+    "phone": "",
+    "notes": "Agrupación de adulto mayor con sede de reunión en Colegio Premio Nobel Pablo Neruda.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.19785,-70.6738",
+    "estado": "ok"
+  },
+  {
+    "id": "club-agrupacion-baile-colina",
+    "name": "Agrupación de Baile Colina Adultos Mayores",
+    "category": "club",
+    "address": "Sede Social Ignacio Carrera Pinto, Colina",
+    "sector": "Colina Norte / Población Fontt",
+    "lat": -33.195395,
+    "lng": -70.674224,
+    "phone": "",
+    "notes": "Agrupación de adulto mayor con punto de encuentro en Sede Social Ignacio Carrera Pinto.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.195395,-70.674224"
+  },
+  {
+    "id": "club-san-valentin",
+    "name": "Club de Adulto Mayor San Valentín",
+    "category": "club",
+    "address": "Sede Social JJVV Esmeralda, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.184125,
+    "lng": -70.648745,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Junta de Vecinos Esmeralda.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.184125,-70.648745"
+  },
+  {
+    "id": "club-nuestra-sra-de-pompeya",
+    "name": "Club de Adulto Mayor Nuestra Sra. de Pompeya",
+    "category": "club",
+    "address": "Calle La Copa s/n, El Colorado, Colina",
+    "sector": "El Colorado",
+    "lat": -33.073287,
+    "lng": -70.717698,
+    "phone": "",
+    "notes": "Club de adulto mayor ubicado en Calle La Copa s/n, localidad de El Colorado.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.073287,-70.717698"
+  },
+  {
+    "id": "club-las-golondrinas",
+    "name": "Club de Adulto Mayor Las Golondrinas",
+    "category": "club",
+    "address": "Los Almendros 107, Esmeralda, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.181535,
+    "lng": -70.647862,
+    "phone": "",
+    "notes": "Club de adulto mayor ubicado en Los Almendros #107, sector Esmeralda.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.181535,-70.647862"
+  },
+  {
+    "id": "club-las-nonitas",
+    "name": "Club de Adulto Mayor Las Nonitas",
+    "category": "club",
+    "address": "Sede Social Portal Andino, Colina",
+    "sector": "Portal Andino / Lo Seco",
+    "lat": -33.19171,
+    "lng": -70.664928,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Sede Social Portal Andino.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.19171,-70.664928"
+  },
+  {
+    "id": "club-san-sebastian",
+    "name": "Club de Adulto Mayor San Sebastián",
+    "category": "club",
+    "address": "Sede Social Ignacio Carrera Pinto, Colina",
+    "sector": "Colina Norte / Población Fontt",
+    "lat": -33.195342,
+    "lng": -70.674426,
+    "phone": "",
+    "notes": "Club de adulto mayor con punto de encuentro en Sede Social Ignacio Carrera Pinto.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.195342,-70.674426"
+  },
+  {
+    "id": "club-nuevo-milenio",
+    "name": "Club de Adulto Mayor Nuevo Milenio",
+    "category": "club",
+    "address": "Sede Social Las Américas, Colina",
+    "sector": "Población Las Américas",
+    "lat": -33.19197,
+    "lng": -70.668395,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Sede Social Las Américas.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.19197,-70.668395"
+  },
+  {
+    "id": "club-el-hacedor",
+    "name": "Club de Adulto Mayor El Hacedor",
+    "category": "club",
+    "address": "Sede Social Glorias Navales, Colina",
+    "sector": "Glorias Navales / Esmeralda",
+    "lat": -33.184879,
+    "lng": -70.65234,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Sede Social Glorias Navales.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.184879,-70.65234"
+  },
+  {
+    "id": "club-nueva-esperanza",
+    "name": "Club de Adulto Mayor Nueva Esperanza",
+    "category": "club",
+    "address": "Sede Social Ignacio Carrera Pinto, Colina",
+    "sector": "Colina Norte / Población Fontt",
+    "lat": -33.195331,
+    "lng": -70.674324,
+    "phone": "",
+    "notes": "Club de adulto mayor con punto de encuentro en Sede Social Ignacio Carrera Pinto.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.195331,-70.674324"
+  },
+  {
+    "id": "club-la-cordillera",
+    "name": "Club de Adulto Mayor La Cordillera",
+    "category": "club",
+    "address": "Sede Social Ignacio Carrera Pinto, Colina",
+    "sector": "Colina Norte / Población Fontt",
+    "lat": -33.195384,
+    "lng": -70.674299,
+    "phone": "",
+    "notes": "Club de adulto mayor con punto de encuentro en Sede Social Ignacio Carrera Pinto.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.195384,-70.674299"
+  },
+  {
+    "id": "club-la-espigadora",
+    "name": "Club de Adulto Mayor La Espigadora",
+    "category": "club",
+    "address": "Sede CESFAM Esmeralda, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.183829,
+    "lng": -70.65349,
+    "phone": "",
+    "notes": "Club de adulto mayor vinculado a Sede CESFAM Esmeralda.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.183829,-70.65349"
+  },
+  {
+    "id": "club-amistad-y-alegria",
+    "name": "Club de Adulto Mayor Amistad y Alegría",
+    "category": "club",
+    "address": "Cruz Roja Filial Esmeralda, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.180799,
+    "lng": -70.6536,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Cruz Roja Filial Esmeralda.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.180799,-70.6536"
+  },
+  {
+    "id": "club-nuevo-renacer",
+    "name": "Club de Adulto Mayor Nuevo Renacer",
+    "category": "club",
+    "address": "Sede Social José Fuentes Guerra, Colina",
+    "sector": "Sector Lo Seco / Las Américas",
+    "lat": -33.190785,
+    "lng": -70.66612,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Sede Social José Fuentes Guerra.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.190785,-70.66612"
+  },
+  {
+    "id": "club-el-esfuerzo-centenario-ii",
+    "name": "Club de Adulto Mayor El Esfuerzo Centenario II",
+    "category": "club",
+    "address": "Sede Social Centenario II, Colina",
+    "sector": "Centenario II",
+    "lat": -33.187588,
+    "lng": -70.66367,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Sede Social Centenario II.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.187588,-70.66367"
+  },
+  {
+    "id": "club-san-isidro",
+    "name": "Club de Adulto Mayor San Isidro",
+    "category": "club",
+    "address": "Calle Esmeralda 3103, Colina",
+    "sector": "Esmeralda / San Isidro",
+    "lat": -33.181742,
+    "lng": -70.675231,
+    "phone": "",
+    "notes": "Club de adulto mayor ubicado en Calle Esmeralda 3103.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.181742,-70.675231"
+  },
+  {
+    "id": "club-san-alberto-de-sicilia",
+    "name": "Club de Adulto Mayor San Alberto de Sicilia",
+    "category": "club",
+    "address": "Sede Social Claudio Arrau, Colina",
+    "sector": "Población Claudio Arrau",
+    "lat": -33.194386,
+    "lng": -70.669462,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Sede Social Claudio Arrau.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.194386,-70.669462"
+  },
+  {
+    "id": "club-alma-joven",
+    "name": "Club de Adulto Mayor Alma Joven",
+    "category": "club",
+    "address": "Sede Social Ignacio Carrera Pinto, Colina",
+    "sector": "Colina Norte / Población Fontt",
+    "lat": -33.195375,
+    "lng": -70.674372,
+    "phone": "",
+    "notes": "Club de adulto mayor con punto de encuentro en Sede Social Ignacio Carrera Pinto.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.195375,-70.674372"
+  },
+  {
+    "id": "club-siglo-xxi",
+    "name": "Club de Adulto Mayor Siglo XXI",
+    "category": "club",
+    "address": "Felipe II 480, Las Américas, Colina",
+    "sector": "Población Las Américas",
+    "lat": -33.192183,
+    "lng": -70.669831,
+    "phone": "",
+    "notes": "Club de adulto mayor ubicado en Felipe II #480, Población Las Américas.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.192183,-70.669831"
+  },
+  {
+    "id": "club-caminando-juntos",
+    "name": "Club de Adulto Mayor Caminando Juntos",
+    "category": "club",
+    "address": "Lo Seco 510, Colina",
+    "sector": "Sector Lo Seco",
+    "lat": -33.191782,
+    "lng": -70.669606,
+    "phone": "",
+    "notes": "Club de adulto mayor ubicado en Lo Seco #510.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.191782,-70.669606"
+  },
+  {
+    "id": "club-sargento-candelaria",
+    "name": "Club de Adulto Mayor Sargento Candelaria",
+    "category": "club",
+    "address": "Los Almendros 115, Villa O'Higgins, Colina",
+    "sector": "Villa O'Higgins / Esmeralda",
+    "lat": -33.18159,
+    "lng": -70.647817,
+    "phone": "",
+    "notes": "Club de adulto mayor ubicado en Los Almendros #115, Villa O'Higgins.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.18159,-70.647817"
+  },
+  {
+    "id": "club-san-isidro-labrador",
+    "name": "Club de Adulto Mayor San Isidro Labrador",
+    "category": "club",
+    "address": "Sede Social Villa San Isidro, Colina",
+    "sector": "Villa San Isidro",
+    "lat": -33.194783,
+    "lng": -70.671565,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Sede Social Villa San Isidro.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.194783,-70.671565"
+  },
+  {
+    "id": "club-manos-unidas",
+    "name": "Club de Adulto Mayor Manos Unidas",
+    "category": "club",
+    "address": "Cruz Roja Filial Esmeralda, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.180737,
+    "lng": -70.653709,
+    "phone": "",
+    "notes": "Club de adulto mayor con sede en Cruz Roja Filial Esmeralda.",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.180737,-70.653709"
+  },
+  {
+    "id": "transporte-ok-buses",
+    "name": "OK Buses",
+    "category": "transporte",
+    "address": "Coquimbo 108, Colina",
+    "sector": "Colina Centro-Norte",
+    "lat": -33.19051,
+    "lng": -70.6612,
+    "phone": "+56 44 306 7893",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.19051,-70.6612",
+    "notes": "Servicio de transporte local en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "transporte-terminal-damir",
+    "name": "Terminal de Buses DAMIR",
+    "category": "transporte",
+    "address": "Caletera Ote. Gral. San Martín 110-2436, Colina",
+    "sector": "Colina Centro-Norte / Ruta 57",
+    "lat": -33.190241,
+    "lng": -70.660963,
+    "phone": "+56 9 7867 5240",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.190241,-70.660963",
+    "notes": "Servicio de transporte local en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "transporte-terminal-cobrexpress",
+    "name": "Terminal de Buses Cobrexpress",
+    "category": "transporte",
+    "address": "Caletera Ote. Gral. San Martín 8, Colina",
+    "sector": "Colina Centro-Norte / Ruta 57",
+    "lat": -33.1965,
+    "lng": -70.6695,
+    "phone": "+56 2 2844 1898",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1965,-70.6695",
+    "notes": "Servicio de transporte local en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "transporte-taxis-colectivos-colina",
+    "name": "Taxis Colectivos Colina Limitada",
+    "category": "transporte",
+    "address": "Esmeralda 1044, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.182695,
+    "lng": -70.649977,
+    "phone": "+56 2 2844 2002",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.182695,-70.649977",
+    "notes": "Servicio de transporte local en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "transporte-colectivo-esmeralda-8017",
+    "name": "Colectivo Esmeralda Línea 8017",
+    "category": "transporte",
+    "address": "Esmeralda 296, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.185,
+    "lng": -70.6538,
+    "phone": "+56 9 4849 1986",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.185,-70.6538",
+    "notes": "Servicio de transporte local en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "transporte-taxis-zona-centro",
+    "name": "Taxis Zona Centro Colina",
+    "category": "transporte",
+    "address": "Concepción 178, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.2041,
+    "lng": -70.6752,
+    "phone": "+56 2 2844 1811",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2041,-70.6752",
+    "notes": "Servicio de transporte local en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "transporte-taxi-transfer-aeropuerto",
+    "name": "Taxi y Transfer Aeropuerto",
+    "category": "transporte",
+    "address": "Caletera Ote. Gral. San Martín 02, Colina",
+    "sector": "Colina Centro / Ruta 57",
+    "lat": -33.2025,
+    "lng": -70.6735,
+    "phone": "+56 9 4154 6455",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2025,-70.6735",
+    "notes": "Servicio de transporte local en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "plaza-armas-colina",
+    "name": "Plaza de Armas de Colina",
+    "category": "plaza",
+    "address": "Av. Fontt 190, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.202572,
+    "lng": -70.67466,
+    "phone": "(2) 2707 3300",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.202572,-70.67466",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "plaza-esmeralda",
+    "name": "Plaza Esmeralda",
+    "category": "plaza",
+    "address": "Esmeralda 1538, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.1848,
+    "lng": -70.6548,
+    "phone": "",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1848,-70.6548",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "plaza-municipal-colina",
+    "name": "Plaza Municipal de Colina",
+    "category": "plaza",
+    "address": "Av. Concepción, Sector Municipal, Colina",
+    "sector": "Sector Municipal / Colina Centro",
+    "lat": -33.2054,
+    "lng": -70.6845,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2054,-70.6845",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "plaza-el-cc",
+    "name": "Plaza el CC",
+    "category": "plaza",
+    "address": "Bailahuén 657, Colina",
+    "sector": "Colina Centro-Oriente",
+    "lat": -33.2035,
+    "lng": -70.6725,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2035,-70.6725",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "parque-municipal-san-miguel",
+    "name": "Parque Municipal San Miguel",
+    "category": "plaza",
+    "address": "Costado Municipalidad de Colina",
+    "sector": "Sector Municipal / San Miguel",
+    "lat": -33.2068,
+    "lng": -70.6852,
+    "phone": "",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2068,-70.6852",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "parque-claudio-arrau",
+    "name": "Parque Claudio Arrau",
+    "category": "plaza",
+    "address": "C. Pianista Rosita Renard 1144, Colina",
+    "sector": "Población Claudio Arrau",
+    "lat": -33.1938,
+    "lng": -70.6692,
+    "phone": "",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1938,-70.6692",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "parque-claudio-arrau-ii",
+    "name": "Parque Claudio Arrau II",
+    "category": "plaza",
+    "address": "C. Pianista Rosita Renard 1427, Colina",
+    "sector": "Población Claudio Arrau",
+    "lat": -33.1942,
+    "lng": -70.6691,
+    "phone": "",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1942,-70.6691",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "parque-santa-maria-esmeralda",
+    "name": "Parque Santa María de Esmeralda",
+    "category": "plaza",
+    "address": "Sector Santa María de Esmeralda, Colina",
+    "sector": "Santa María de Esmeralda",
+    "lat": -33.1815,
+    "lng": -70.655,
+    "phone": "",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1815,-70.655",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "parque-natural-farellones-santa-elena",
+    "name": "Parque Natural Farellones de Santa Elena",
+    "category": "plaza",
+    "address": "Santa Elena, Chicureo, Colina",
+    "sector": "Santa Elena / Chicureo",
+    "lat": -33.332,
+    "lng": -70.668,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.332,-70.668",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "parque-la-laguna",
+    "name": "Parque La Laguna",
+    "category": "plaza",
+    "address": "La Laguna, Santa Elena, Colina",
+    "sector": "La Laguna / Santa Elena",
+    "lat": -33.336,
+    "lng": -70.672,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.336,-70.672",
+    "notes": "Área verde, plaza o parque comunal en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "iglesia-parroquia-san-jose-chicureo",
+    "name": "Parroquia San José de Chicureo",
+    "category": "iglesia",
+    "address": "Av. Chicureo Km 2,5, Chicureo, Colina",
+    "sector": "Chicureo",
+    "lat": -33.2797,
+    "lng": -70.6358,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2797,-70.6358",
+    "notes": "Templo, parroquia o centro religioso en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "iglesia-parroquia-nuestra-senora-las-mercedes",
+    "name": "Parroquia Nuestra Señora de Las Mercedes",
+    "category": "iglesia",
+    "address": "Camino Los Ingleses, Chicureo, Colina",
+    "sector": "Chicureo / Los Ingleses",
+    "lat": -33.2685,
+    "lng": -70.652,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2685,-70.652",
+    "notes": "Templo, parroquia o centro religioso en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "iglesia-capilla-santa-teresa-de-los-andes",
+    "name": "Capilla Santa Teresa de Los Andes",
+    "category": "iglesia",
+    "address": "Av. Chamisero, Chamisero, Colina",
+    "sector": "Chamisero / Chicureo",
+    "lat": -33.3185,
+    "lng": -70.588,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.3185,-70.588",
+    "notes": "Templo, parroquia o centro religioso en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "iglesia-capilla-nuestra-senora-de-pompeya",
+    "name": "Capilla Nuestra Señora de Pompeya",
+    "category": "iglesia",
+    "address": "Calle La Copa s/n, El Colorado, Colina",
+    "sector": "El Colorado",
+    "lat": -33.0733,
+    "lng": -70.7177,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.0733,-70.7177",
+    "notes": "Templo, parroquia o centro religioso en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "iglesia-capilla-santa-filomena",
+    "name": "Capilla Santa Filomena",
+    "category": "iglesia",
+    "address": "Camino Santa Filomena, Colina",
+    "sector": "Santa Filomena",
+    "lat": -33.1755,
+    "lng": -70.671,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1755,-70.671",
+    "notes": "Templo, parroquia o centro religioso en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "iglesia-salon-del-reino-testigos-de-jehova",
+    "name": "Salón del Reino de los Testigos de Jehová",
+    "category": "iglesia",
+    "address": "Sector Urbano, Colina",
+    "sector": "Colina Centro-Norte",
+    "lat": -33.1928,
+    "lng": -70.6715,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1928,-70.6715",
+    "notes": "Templo, parroquia o centro religioso en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "iglesia-adventista-septimo-dia-colina",
+    "name": "Iglesia Adventista del Séptimo Día Colina",
+    "category": "iglesia",
+    "address": "Sector Urbano Central, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.2018,
+    "lng": -70.6755,
+    "phone": "",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2018,-70.6755",
+    "notes": "Templo, parroquia o centro religioso en Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "iglesia-parroquia-sagrado-corazon-esmeralda",
+    "name": "Parroquia Sagrado Corazón de Jesús de Esmeralda",
+    "category": "iglesia",
+    "address": "La Capilla esquina Padre Soto, Esmeralda, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.180752,
+    "lng": -70.657757,
+    "phone": "(2) 2705 1836",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.180752,-70.657757",
+    "notes": "Es el principal templo católico del sector de Esmeralda y se ubica en la calle que lleva el nombre de La Capilla. Horario de atención: Martes y viernes de 9:00 a 13:00 hrs; miércoles, jueves y sábado de 15:00 a 20:00 hrs (lunes y domingo cerrado). Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "colegio-san-andres-colina",
+    "name": "Colegio Polivalente San Andrés de Colina",
+    "category": "colegio",
+    "address": "Concepción 465, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.202278,
+    "lng": -70.679886,
+    "phone": "(2) 2844 2792",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.202278,-70.679886",
+    "notes": "Establecimiento educacional en Concepción 465, Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "colegio-san-pedro-colina",
+    "name": "Colegio San Pedro de Colina",
+    "category": "colegio",
+    "address": "Pasaje Aconcagua 680, Colina",
+    "sector": "Colina Centro-Norte",
+    "lat": -33.194366,
+    "lng": -70.678047,
+    "phone": "9 3275 3905",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.194366,-70.678047",
+    "notes": "Establecimiento educacional en Pasaje Aconcagua 680, Colina. Ubicación verificada (estado: ok)."
+  },
+  {
+    "id": "colegio-santa-maria-esmeralda",
+    "name": "Escuela Básica Santa María de Esmeralda",
+    "category": "colegio",
+    "address": "Esmeralda 1462, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.1815,
+    "lng": -70.655,
+    "phone": "(2) 2435 5510",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1815,-70.655",
+    "notes": "Escuela básica en Esmeralda 1462, Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "colegio-especial-esperanza-nueva",
+    "name": "Escuela Especial Esperanza Nueva",
+    "category": "colegio",
+    "address": "Esmeralda 1462, Colina",
+    "sector": "Esmeralda",
+    "lat": -33.1816,
+    "lng": -70.6548,
+    "phone": "9 6121 9000",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.1816,-70.6548",
+    "notes": "Escuela especial en Esmeralda 1462, Colina. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "colegio-alianza-francesa-chamisero",
+    "name": "Colegio Alianza Francesa (Chamisero)",
+    "category": "colegio",
+    "address": "Av. Chamisero 14397, Chicureo, Colina",
+    "sector": "Chamisero / Chicureo",
+    "lat": -33.3145,
+    "lng": -70.5855,
+    "phone": "(2) 2530 0709",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.3145,-70.5855",
+    "notes": "Colegio en Av. Chamisero 14397, Chicureo. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "colegio-dunalastair-chicureo",
+    "name": "Dunalastair School Chicureo",
+    "category": "colegio",
+    "address": "Camino del Solar 9300, Chicureo, Colina",
+    "sector": "Chicureo",
+    "lat": -33.2855,
+    "lng": -70.612,
+    "phone": "(2) 2673 6097",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.2855,-70.612",
+    "notes": "Colegio en Camino del Solar 9300, Chicureo. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "colegio-santa-cruz-chicureo",
+    "name": "Colegio Santa Cruz de Chicureo",
+    "category": "colegio",
+    "address": "Av. Chicureo 860, Chicureo, Colina",
+    "sector": "Chicureo",
+    "lat": -33.279,
+    "lng": -70.642,
+    "phone": "(2) 2738 8281",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.279,-70.642",
+    "notes": "Colegio en Av. Chicureo 860, Chicureo. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "colegio-san-jose-chicureo",
+    "name": "Colegio San José de Chicureo",
+    "category": "colegio",
+    "address": "Av. San José Oriente 14531, Chicureo, Colina",
+    "sector": "Chicureo",
+    "lat": -33.283,
+    "lng": -70.625,
+    "phone": "(2) 2240 6200",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.283,-70.625",
+    "notes": "Colegio en Av. San José Oriente 14531, Chicureo. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "colegio-san-nicolas-diacono",
+    "name": "Colegio San Nicolás Diácono",
+    "category": "colegio",
+    "address": "El Fundo s/n, Chicureo, Colina",
+    "sector": "Chicureo",
+    "lat": -33.274,
+    "lng": -70.638,
+    "phone": "(2) 2797 8700",
+    "estado": "referencial",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.274,-70.638",
+    "notes": "Colegio en El Fundo s/n, Chicureo. Ubicación referencial (estado: referencial)."
+  },
+  {
+    "id": "salacuna-cascanueces",
+    "name": "Sala cuna Cascanueces",
+    "category": "salacuna",
+    "address": "Sector Peldehue (junto a Liceo Peldehue), Colina",
+    "sector": "Peldehue",
+    "lat": -33.176688,
+    "lng": -70.641563,
+    "phone": "9 7528 3767",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.176688,-70.641563",
+    "notes": "Calibrada con Google Maps (Plus Code R9F5+89), junto al Liceo Peldehue. Horario: cierra a las 18:00 hrs."
+  },
+  {
+    "id": "colegio-desiree",
+    "name": "Colegio Desiree",
+    "category": "colegio",
+    "address": "Chacabuco 485, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.202063,
+    "lng": -70.678438,
+    "phone": "(2) 2844 1090",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.202063,-70.678438",
+    "notes": "Calibrado con Google Maps (Plus Code Q8XC+5J) en Chacabuco 485, entre Calle Aconcagua y Av. Fontt. Web: colegiodesiree.cl."
+  },
+  {
+    "id": "liceo-colegio-desiree",
+    "name": "Colegio Desirée (Liceo)",
+    "category": "liceo",
+    "address": "Concepción 495, Colina",
+    "sector": "Colina Centro",
+    "lat": -33.204437,
+    "lng": -70.681313,
+    "phone": "(2) 2844 0313",
+    "estado": "ok",
+    "gmapsUrl": "https://www.google.com/maps/search/?api=1&query=-33.204437,-70.681313",
+    "notes": "Calibrado con Google Maps (Plus Code Q8W9+6F) en Concepción 495, al oriente de Av. Nueva Colina."
+  }
+];
+
+    const COLINA_URBAN_BOUNDARY = [[-33.173959, -70.64207], [-33.176713, -70.644489], [-33.179466, -70.646909], [-33.181276, -70.64778], [-33.182849, -70.64778], [-33.184423, -70.648844], [-33.18576, -70.650489], [-33.186783, -70.64836], [-33.188671, -70.647199], [-33.190401, -70.648167], [-33.19103, -70.65107], [-33.190244, -70.654167], [-33.188356, -70.65707], [-33.188828, -70.657844], [-33.189693, -70.659006], [-33.19048, -70.658231], [-33.191266, -70.65949], [-33.19103, -70.660748], [-33.192604, -70.662683], [-33.195199, -70.66578], [-33.197323, -70.667328], [-33.197795, -70.664328], [-33.198424, -70.661135], [-33.199919, -70.660167], [-33.201492, -70.661425], [-33.202042, -70.664812], [-33.201492, -70.668199], [-33.200941, -70.671006], [-33.201413, -70.67178], [-33.203065, -70.673135], [-33.205424, -70.675264], [-33.208806, -70.678361], [-33.212502, -70.681748], [-33.21667, -70.685619], [-33.220917, -70.68949], [-33.22532, -70.693845], [-33.229566, -70.6982], [-33.232711, -70.703039], [-33.234598, -70.707878], [-33.23507, -70.710781], [-33.234126, -70.713685], [-33.233026, -70.713975], [-33.232397, -70.711459], [-33.231139, -70.709814], [-33.227836, -70.707878], [-33.224298, -70.705942], [-33.220366, -70.704297], [-33.217221, -70.703523], [-33.215412, -70.699168], [-33.213839, -70.694329], [-33.212738, -70.68949], [-33.213525, -70.687845], [-33.211716, -70.691426], [-33.209907, -70.695297], [-33.208177, -70.699168], [-33.207076, -70.701394], [-33.203065, -70.698878], [-33.202986, -70.701588], [-33.202829, -70.705265], [-33.202042, -70.705846], [-33.201728, -70.702071], [-33.20157, -70.6982], [-33.199683, -70.697233], [-33.199525, -70.699652], [-33.199132, -70.702071], [-33.198424, -70.702071], [-33.198424, -70.698491], [-33.198582, -70.695587], [-33.196537, -70.695007], [-33.193626, -70.694039], [-33.19048, -70.692684], [-33.187333, -70.691136], [-33.184187, -70.690361], [-33.1834, -70.692878], [-33.181591, -70.693265], [-33.17923, -70.691136], [-33.177657, -70.68949], [-33.177028, -70.684652], [-33.176241, -70.678845], [-33.175533, -70.673038], [-33.174746, -70.670135], [-33.172779, -70.667232], [-33.170891, -70.664328], [-33.17152, -70.662683], [-33.173566, -70.660457], [-33.175139, -70.657844], [-33.175769, -70.655618], [-33.177028, -70.656296], [-33.1775, -70.65436], [-33.17632, -70.651747], [-33.174195, -70.650489], [-33.174825, -70.64836], [-33.177106, -70.647199], [-33.175297, -70.644683]];
+
+    const COLORADO_STORAGE_KEY = 'mapa_colina_sector_colorado_v16_6';
+    const INITIAL_SECTOR_EL_COLORADO = {
+  "sector": "Sector 3 - El Colorado",
+  "comuna": "Colina",
+  "region": "Región Metropolitana, Chile",
+  "fuente_referencia": "Plan Regulador Comunal de Colina (PRCC - Decreto Exento N.° 629) / MINVU",
+  "zonificacion": [
+    "A13a (Residencial Mixta)",
+    "A13b (Condicionada)"
+  ],
+  "centroide": {
+    "lat": -33.07465,
+    "lng": -70.71765
+  },
+  "vertices": [
+    {
+      "id": "P1",
+      "referencia": "Estero Quilapilún (Norponiente)",
+      "lat": -33.06815,
+      "lng": -70.7242
+    },
+    {
+      "id": "V-N1",
+      "referencia": "Quiebre Norte Estero Quilapilún (Centro-Poniente)",
+      "lat": -33.07113,
+      "lng": -70.71965
+    },
+    {
+      "id": "V-N2",
+      "referencia": "Quiebre Norte Estero Quilapilún (Centro-Oriente)",
+      "lat": -33.07156,
+      "lng": -70.71472
+    },
+    {
+      "id": "P2",
+      "referencia": "Estero Quilapilún (Nororiente)",
+      "lat": -33.0719,
+      "lng": -70.71167
+    },
+    {
+      "id": "P3",
+      "referencia": "Camino La Copa (Extremo Oriente)",
+      "lat": -33.07622,
+      "lng": -70.70743
+    },
+    {
+      "id": "P4",
+      "referencia": "590 m al este de Camino La Copa",
+      "lat": -33.07822,
+      "lng": -70.70994
+    },
+    {
+      "id": "P5",
+      "referencia": "Deslinde Suroriente / Pasaje Los Hidalgos",
+      "lat": -33.08015,
+      "lng": -70.71357
+    },
+    {
+      "id": "P6",
+      "referencia": "Camino El Colorado / Pasaje Los Hidalgos (Sur)",
+      "lat": -33.08072,
+      "lng": -70.71652
+    },
+    {
+      "id": "V-S1",
+      "referencia": "Quiebre Sur / Camino Interior El Colorado",
+      "lat": -33.07703,
+      "lng": -70.72318
+    },
+    {
+      "id": "P7",
+      "referencia": "Vértice Surponiente",
+      "lat": -33.07585,
+      "lng": -70.72635
+    },
+    {
+      "id": "P8",
+      "referencia": "Deslinde Poniente",
+      "lat": -33.07315,
+      "lng": -70.7261
+    },
+    {
+      "id": "P9",
+      "referencia": "Estero Quilapilún (Poniente)",
+      "lat": -33.06865,
+      "lng": -70.72545
+    }
+  ],
+  "poligonosManuales": {
+    "Sector El Colorado": [
+      [
+        -33.06815,
+        -70.7242
+      ],
+      [
+        -33.07113,
+        -70.71965
+      ],
+      [
+        -33.07156,
+        -70.71472
+      ],
+      [
+        -33.0719,
+        -70.71167
+      ],
+      [
+        -33.07622,
+        -70.70743
+      ],
+      [
+        -33.07822,
+        -70.70994
+      ],
+      [
+        -33.08015,
+        -70.71357
+      ],
+      [
+        -33.08072,
+        -70.71652
+      ],
+      [
+        -33.07703,
+        -70.72318
+      ],
+      [
+        -33.07585,
+        -70.72635
+      ],
+      [
+        -33.07315,
+        -70.7261
+      ],
+      [
+        -33.06865,
+        -70.72545
+      ]
+    ]
+  }
+};
+
+    let SECTOR_EL_COLORADO_DATA = (() => {
+      try {
+        const saved = localStorage.getItem(COLORADO_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && Array.isArray(parsed.vertices) && parsed.vertices.length >= 3) {
+            parsed.poligonosManuales = {
+              'Sector El Colorado': parsed.vertices.map(v => [v.lat, v.lng])
+            };
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return structuredClone(INITIAL_SECTOR_EL_COLORADO);
+    })();
+
+    function syncColoradoPolygon() {
+      const vs = SECTOR_EL_COLORADO_DATA.vertices;
+      SECTOR_EL_COLORADO_DATA.poligonosManuales['Sector El Colorado'] = vs.map(v => [v.lat, v.lng]);
+      const avgLat = vs.reduce((acc, v) => acc + v.lat, 0) / vs.length;
+      const avgLng = vs.reduce((acc, v) => acc + v.lng, 0) / vs.length;
+      SECTOR_EL_COLORADO_DATA.centroide = {
+        lat: Number(avgLat.toFixed(6)),
+        lng: Number(avgLng.toFixed(6))
+      };
+      try {
+        localStorage.setItem(COLORADO_STORAGE_KEY, JSON.stringify(SECTOR_EL_COLORADO_DATA));
+      } catch (e) {}
+    }
+
+    function buildColoradoPopupHTML() {
+      const vs = SECTOR_EL_COLORADO_DATA.vertices;
+      const verticesHtmlList = vs
+        .map(v => `<li><strong>${v.id}:</strong> ${v.referencia} <span style="color:#64748b">(${v.lat.toFixed(5)}, ${v.lng.toFixed(5)})</span></li>`)
+        .join('');
+      const editHint = isUnlocked
+        ? `<p style="font-size:0.74rem;color:#059669;font-weight:600;margin-top:4px">🔓 Modo edición activo: arrastra cualquiera de los ${vs.length} vértices para ajustar el contorno.</p>`
+        : '';
+      return `
+        <div class="popup-box">
+          <span style="font-size:11px;font-weight:700;color:#0d9488">ZONIFICACIÓN PRCC — ${SECTOR_EL_COLORADO_DATA.comuna.toUpperCase()}</span>
+          <h3>${SECTOR_EL_COLORADO_DATA.sector}</h3>
+          <p><strong>📐 Zonificación:</strong> ${SECTOR_EL_COLORADO_DATA.zonificacion.join(' / ')}</p>
+          <p><strong>📜 Fuente:</strong> ${SECTOR_EL_COLORADO_DATA.fuente_referencia}</p>
+          <p><strong>🎯 Centroide:</strong> ${SECTOR_EL_COLORADO_DATA.centroide.lat}, ${SECTOR_EL_COLORADO_DATA.centroide.lng}</p>
+          ${editHint}
+          <details style="margin-top:6px;font-size:0.75rem;color:#334155">
+            <summary style="cursor:pointer;font-weight:600;color:#0f766e">Ver ${vs.length} vértices oficiales (P1–P9 / Quiebres)</summary>
+            <ul style="margin:4px 0 0 16px;padding:0;line-height:1.35;max-height:150px;overflow-y:auto">${verticesHtmlList}</ul>
+          </details>
+          <div class="popup-actions">
+            <button class="popup-btn" onclick="copyColoradoJson()">📋 Copiar JSON Polígono</button>
+          </div>
+        </div>
+      `;
+    }
+
+    window.copyColoradoJson = () => {
+      const txt = JSON.stringify(SECTOR_EL_COLORADO_DATA, null, 2);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => alert('JSON del polígono Sector 3 - El Colorado copiado al portapapeles.'));
+      } else {
+        prompt('Copia el JSON del polígono:', txt);
+      }
+    };
+
+    const CHACABUCO_STORAGE_KEY = 'mapa_colina_sector_chacabuco_v16_7';
+    const INITIAL_SECTOR_CHACABUCO = {
+  "sector": "Sector Chacabuco (Norte)",
+  "comuna": "Colina",
+  "region": "Región Metropolitana, Chile",
+  "fuente_referencia": "Plan Regulador Comunal de Colina (Área Rural / Valle Norte) · MINVU · SII",
+  "zonificacion": [
+    "Área Rural e Histórica",
+    "Equipamiento (Posta Rural y Monumento Histórico Hacienda Chacabuco)"
+  ],
+  "centroide": {
+    "lat": -33.0315,
+    "lng": -70.694357
+  },
+  "vertices": [
+    {
+      "id": "C1",
+      "referencia": "Acceso Norte Cuesta Chacabuco",
+      "lat": -33.0205,
+      "lng": -70.6995
+    },
+    {
+      "id": "C2",
+      "referencia": "Nororiente / Pie de Cerro",
+      "lat": -33.021,
+      "lng": -70.686
+    },
+    {
+      "id": "C3",
+      "referencia": "Oriente Deslinde Agrícola",
+      "lat": -33.0305,
+      "lng": -70.6845
+    },
+    {
+      "id": "C4",
+      "referencia": "Suroriente Hacienda Chacabuco",
+      "lat": -33.041,
+      "lng": -70.6875
+    },
+    {
+      "id": "C5",
+      "referencia": "Sur Carretera General San Martín",
+      "lat": -33.0425,
+      "lng": -70.6965
+    },
+    {
+      "id": "C6",
+      "referencia": "Surponiente Eje Ruta 57",
+      "lat": -33.0375,
+      "lng": -70.7035
+    },
+    {
+      "id": "C7",
+      "referencia": "Poniente Autopista Los Libertadores",
+      "lat": -33.0275,
+      "lng": -70.703
+    }
+  ],
+  "poligonosManuales": {
+    "Sector Chacabuco": [
+      [
+        -33.0205,
+        -70.6995
+      ],
+      [
+        -33.021,
+        -70.686
+      ],
+      [
+        -33.0305,
+        -70.6845
+      ],
+      [
+        -33.041,
+        -70.6875
+      ],
+      [
+        -33.0425,
+        -70.6965
+      ],
+      [
+        -33.0375,
+        -70.7035
+      ],
+      [
+        -33.0275,
+        -70.703
+      ]
+    ]
+  }
+};
+
+    let SECTOR_CHACABUCO_DATA = (() => {
+      try {
+        const saved = localStorage.getItem(CHACABUCO_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && Array.isArray(parsed.vertices) && parsed.vertices.length >= 3) {
+            parsed.poligonosManuales = {
+              'Sector Chacabuco': parsed.vertices.map(v => [v.lat, v.lng])
+            };
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return structuredClone(INITIAL_SECTOR_CHACABUCO);
+    })();
+
+    function syncChacabucoPolygon() {
+      const vs = SECTOR_CHACABUCO_DATA.vertices;
+      SECTOR_CHACABUCO_DATA.poligonosManuales['Sector Chacabuco'] = vs.map(v => [v.lat, v.lng]);
+      const avgLat = vs.reduce((acc, v) => acc + v.lat, 0) / vs.length;
+      const avgLng = vs.reduce((acc, v) => acc + v.lng, 0) / vs.length;
+      SECTOR_CHACABUCO_DATA.centroide = {
+        lat: Number(avgLat.toFixed(6)),
+        lng: Number(avgLng.toFixed(6))
+      };
+      try {
+        localStorage.setItem(CHACABUCO_STORAGE_KEY, JSON.stringify(SECTOR_CHACABUCO_DATA));
+      } catch (e) {}
+    }
+
+    function buildChacabucoPopupHTML() {
+      const vs = SECTOR_CHACABUCO_DATA.vertices;
+      const verticesHtmlList = vs
+        .map(v => `<li><strong>${v.id}:</strong> ${v.referencia} <span style="color:#64748b">(${v.lat.toFixed(5)}, ${v.lng.toFixed(5)})</span></li>`)
+        .join('');
+      const editHint = isUnlocked
+        ? `<p style="font-size:0.74rem;color:#059669;font-weight:600;margin-top:4px">🔓 Modo edición activo: arrastra cualquiera de los ${vs.length} vértices para ajustar el contorno.</p>`
+        : '';
+      return `
+        <div class="popup-box">
+          <span style="font-size:11px;font-weight:700;color:#ea580c">DELIMITACIÓN TERRITORIAL — ${SECTOR_CHACABUCO_DATA.comuna.toUpperCase()}</span>
+          <h3>${SECTOR_CHACABUCO_DATA.sector}</h3>
+          <p><strong>📐 Zonificación:</strong> ${SECTOR_CHACABUCO_DATA.zonificacion.join(' / ')}</p>
+          <p><strong>📜 Fuente:</strong> ${SECTOR_CHACABUCO_DATA.fuente_referencia}</p>
+          <p><strong>🎯 Centroide:</strong> ${SECTOR_CHACABUCO_DATA.centroide.lat}, ${SECTOR_CHACABUCO_DATA.centroide.lng}</p>
+          ${editHint}
+          <details style="margin-top:6px;font-size:0.75rem;color:#334155">
+            <summary style="cursor:pointer;font-weight:600;color:#c2410c">Ver ${vs.length} vértices oficiales (C1–C7)</summary>
+            <ul style="margin:4px 0 0 16px;padding:0;line-height:1.35;max-height:150px;overflow-y:auto">${verticesHtmlList}</ul>
+          </details>
+          <div class="popup-actions">
+            <button class="popup-btn" onclick="copyChacabucoJson()">📋 Copiar JSON Polígono</button>
+          </div>
+        </div>
+      `;
+    }
+
+    window.copyChacabucoJson = () => {
+      const txt = JSON.stringify(SECTOR_CHACABUCO_DATA, null, 2);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => alert('JSON del polígono Sector Chacabuco (Norte) copiado al portapapeles.'));
+      } else {
+        prompt('Copia el JSON del polígono:', txt);
+      }
+    };
+
+    const COLINA_OFFLINE_ROADS = [{"name": "Autopista Los Libertadores (Ruta 57)", "type": "highway", "coords": [[-33.025, -70.692], [-33.075, -70.68], [-33.14, -70.665], [-33.1844, -70.6525], [-33.1903, -70.6612], [-33.1965, -70.6697], [-33.2025, -70.6738], [-33.2063, -70.6772], [-33.2125, -70.682], [-33.225, -70.6938], [-33.235, -70.7105], [-33.265, -70.712], [-33.305, -70.705]]}, {"name": "Av. Concepción", "type": "primary", "coords": [[-33.2056, -70.698], [-33.2054, -70.6845], [-33.2044, -70.6813], [-33.2023, -70.6799], [-33.2042, -70.6768], [-33.2046, -70.6749], [-33.2041, -70.6752], [-33.2039, -70.6726], [-33.2036, -70.6673], [-33.202, -70.6615]]}, {"name": "Av. Fontt", "type": "primary", "coords": [[-33.1945, -70.6746], [-33.19655, -70.67465], [-33.1995, -70.67466], [-33.20257, -70.67466], [-33.2046, -70.67466], [-33.2068, -70.67466]]}, {"name": "Calle Esmeralda", "type": "primary", "coords": [[-33.185, -70.6538], [-33.1827, -70.65], [-33.1819, -70.6514], [-33.1816, -70.6549], [-33.1808, -70.6578], [-33.1795, -70.6615], [-33.1811, -70.6682], [-33.181, -70.6712], [-33.1817, -70.6752], [-33.1846, -70.6752]]}, {"name": "Calle Aconcagua / Pasaje Aconcagua", "type": "secondary", "coords": [[-33.2042, -70.6787], [-33.2021, -70.6787], [-33.2004, -70.67874], [-33.1984, -70.6785], [-33.19437, -70.67805], [-33.1905, -70.6835], [-33.1872, -70.6898]]}, {"name": "Calle Ignacio Carrera Pinto", "type": "secondary", "coords": [[-33.1984, -70.68065], [-33.1972, -70.6775], [-33.19655, -70.67465], [-33.19538, -70.6743], [-33.1944, -70.6695]]}, {"name": "Calle Chacabuco", "type": "secondary", "coords": [[-33.2023, -70.6815], [-33.20206, -70.67844], [-33.202, -70.6747], [-33.202, -70.6725]]}, {"name": "Calle Ruiz Tagle", "type": "secondary", "coords": [[-33.2042, -70.67845], [-33.20467, -70.67845], [-33.20493, -70.67852], [-33.2065, -70.67855]]}, {"name": "Av. Nueva Colina / Calle San Francisco", "type": "secondary", "coords": [[-33.1975, -70.6812], [-33.2005, -70.6813], [-33.2044, -70.68131], [-33.2078, -70.681]]}, {"name": "Calle Alpatacal", "type": "secondary", "coords": [[-33.2063, -70.677], [-33.2062, -70.6747], [-33.20613, -70.67098], [-33.206, -70.6675]]}, {"name": "Calle La Barca", "type": "secondary", "coords": [[-33.2046, -70.67589], [-33.2071, -70.67589], [-33.20795, -70.67589], [-33.2105, -70.6759]]}, {"name": "Calle María Ester Fuenzalida", "type": "secondary", "coords": [[-33.20814, -70.67872], [-33.20795, -70.67589], [-33.2078, -70.673]]}, {"name": "Calle Navidad / San Alberto", "type": "secondary", "coords": [[-33.20945, -70.6782], [-33.2089, -70.67403], [-33.2087, -70.6715]]}, {"name": "Calle San Miguel", "type": "secondary", "coords": [[-33.2068, -70.6852], [-33.2088, -70.6905], [-33.21031, -70.69506], [-33.2115, -70.699]]}, {"name": "Calle Diez / El Monte", "type": "secondary", "coords": [[-33.19785, -70.6738], [-33.1992, -70.6726], [-33.2005, -70.6712]]}, {"name": "Sector Lo Seco / Las Américas / Claudio Arrau", "type": "secondary", "coords": [[-33.1942, -70.6691], [-33.19335, -70.6675], [-33.19213, -70.6689], [-33.19178, -70.6696], [-33.19125, -70.6648], [-33.1905, -70.6612]]}, {"name": "Camino Termas de Colina (Peldehue)", "type": "secondary", "coords": [[-33.1844, -70.6515], [-33.1795, -70.646], [-33.17669, -70.64156], [-33.1753, -70.6412], [-33.168, -70.635]]}, {"name": "Camino Santa Filomena", "type": "secondary", "coords": [[-33.181, -70.6712], [-33.1755, -70.671], [-33.168, -70.6705]]}, {"name": "Camino Santa Marta de Liray / Al Cerro", "type": "secondary", "coords": [[-33.235, -70.7105], [-33.2395, -70.725], [-33.2408, -70.7364], [-33.23875, -70.73625]]}, {"name": "Av. Chicureo / Camino Los Ingleses", "type": "primary", "coords": [[-33.264, -70.6786], [-33.267, -70.67895], [-33.2685, -70.652], [-33.274, -70.638], [-33.279, -70.642], [-33.2797, -70.6358], [-33.283, -70.625], [-33.2855, -70.612]]}, {"name": "Av. Chamisero / Las Canteras / Santa Elena", "type": "secondary", "coords": [[-33.3042, -70.6889], [-33.332, -70.668], [-33.336, -70.672], [-33.3185, -70.588], [-33.3145, -70.5855]]}, {"name": "Camino El Colorado", "type": "secondary", "coords": [[-33.075, -70.68], [-33.0733, -70.7177], [-33.0739, -70.7204]]}, {"name": "Río Colina", "type": "water", "coords": [[-33.172, -70.645], [-33.1835, -70.6565], [-33.192, -70.6655], [-33.2005, -70.672], [-33.2065, -70.678], [-33.213, -70.686], [-33.221, -70.696], [-33.23, -70.7065]]}];
+
+    const COLINA_OFFLINE_SECTORS = [{"name": "COLINA CENTRO", "lat": -33.2042, "lng": -70.6768}, {"name": "POBLACIÓN FONTT", "lat": -33.1965, "lng": -70.6746}, {"name": "ESMERALDA", "lat": -33.1825, "lng": -70.654}, {"name": "PELDEHUE", "lat": -33.1758, "lng": -70.6414}, {"name": "REINA NORTE", "lat": -33.1872, "lng": -70.6898}, {"name": "LO SECO / LAS AMÉRICAS", "lat": -33.1918, "lng": -70.668}, {"name": "CLAUDIO ARRAU", "lat": -33.1942, "lng": -70.6693}, {"name": "SAN MIGUEL", "lat": -33.209, "lng": -70.691}, {"name": "SANTA MARTA DE LIRAY", "lat": -33.2398, "lng": -70.7363}, {"name": "CHICUREO", "lat": -33.278, "lng": -70.638}, {"name": "LOS INGLESES", "lat": -33.266, "lng": -70.6788}, {"name": "CHAMISERO", "lat": -33.3165, "lng": -70.5868}, {"name": "LAS CANTERAS", "lat": -33.3042, "lng": -70.6889}, {"name": "SANTA ELENA", "lat": -33.334, "lng": -70.67}, {"name": "EL COLORADO", "lat": -33.07366, "lng": -70.72038}, {"name": "CHACABUCO", "lat": -33.029146, "lng": -70.694412}];
+
+    const CAT_META = {
+      salud:      { label: 'Centro de Salud',   color: '#ef4444', icon: '✚' },
+      liceo:      { label: 'Liceo',             color: '#3b82f6', icon: '🎓' },
+      colegio:    { label: 'Colegio/Escuela',   color: '#10b981', icon: '🏫' },
+      jardin:     { label: 'Jardín Infantil',   color: '#f59e0b', icon: '🧸' },
+      salacuna:   { label: 'Sala Cuna',         color: '#ec4899', icon: '👶' },
+      club:       { label: 'Club Adulto Mayor', color: '#8b5cf6', icon: '🤝' },
+      transporte: { label: 'Transporte',        color: '#06b6d4', icon: '🚌' },
+      plaza:      { label: 'Plaza / Parque',    color: '#65a30d', icon: '🌳' },
+      iglesia:    { label: 'Iglesia / Capilla', color: '#ea580c', icon: '⛪' }
+    };
+
+    let places = (() => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+      return structuredClone(INITIAL_PLACES);
+    })();
+
+    let currentCat = 'all';
+    let searchTerm = '';
+    let isUnlocked = false;
+    let addingMode = false;
+    let streetPin = null;
+
+    // Estado del panel lateral: oculto por defecto, fijo con botón o temporal en una ubicación
+    let sidebarPinned = false;
+    let activeLocationId = null;
+    let leaveLocationTimer = null;
+
+    function updateSidebarState() {
+      const isOpen = sidebarPinned || activeLocationId !== null;
+      document.body.classList.toggle('sidebar-open', isOpen);
+
+      const btnToggle = document.getElementById('btnToggleSidebar');
+      if (btnToggle) {
+        btnToggle.textContent = isOpen ? '✕ Ocultar Panel' : '☰ Abrir Panel';
+        btnToggle.classList.toggle('active', isOpen);
+      }
+
+      const tempBanner = document.getElementById('tempPanelBanner');
+      if (tempBanner) {
+        tempBanner.style.display = (!sidebarPinned && activeLocationId !== null) ? 'flex' : 'none';
+      }
+
+      document.querySelectorAll('.place-card').forEach(card => {
+        const isSelected = card.dataset.id === activeLocationId;
+        card.classList.toggle('selected-card', isSelected);
+        if (isSelected && isOpen) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
+
+    function enterLocation(placeId) {
+      clearTimeout(leaveLocationTimer);
+      activeLocationId = placeId;
+      updateSidebarState();
+      if (mapController && mapController.ensureVisibleWithSidebar) {
+        mapController.ensureVisibleWithSidebar(placeId);
+      }
+    }
+
+    function leaveLocation(placeId = null) {
+      clearTimeout(leaveLocationTimer);
+      leaveLocationTimer = setTimeout(() => {
+        if (placeId === null || activeLocationId === placeId) {
+          activeLocationId = null;
+          updateSidebarState();
+        }
+      }, 70);
+    }
+
+    function hideSidebarCompletely() {
+      sidebarPinned = false;
+      activeLocationId = null;
+      clearTimeout(leaveLocationTimer);
+      if (mapController && mapController.closeActivePopup) {
+        mapController.closeActivePopup();
+      }
+      updateSidebarState();
+    }
+
+    const HAS_LEAFLET = (typeof window.L !== 'undefined');
+    const netBadge = document.getElementById('netBadge');
+    if (HAS_LEAFLET && navigator.onLine !== false) {
+      netBadge.textContent = '🟢 Online + Offline';
+      netBadge.className = 'online';
+    } else {
+      netBadge.textContent = '🟠 Offline Autocontenido';
+      netBadge.className = 'offline';
+    }
+
+    function save() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(places)); } catch (e) {}
+    }
+
+    function buildPopupHTML(p, meta) {
+      const gmapsUrl = p.gmapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name + ', ' + p.address)}`;
+      const editBtns = isUnlocked ? `
+        <button class="popup-btn" onclick="editPlace('${p.id}')">✏️ Editar</button>
+        <button class="popup-btn" onclick="geocodePlace('${p.id}')">📡 Ubicar Calle</button>
+        <button class="popup-btn del" onclick="deletePlace('${p.id}')">🗑️</button>
+      ` : '';
+      const mapsAction = HAS_LEAFLET
+        ? `<a class="popup-btn gmaps" href="${gmapsUrl}" target="_blank" rel="noopener">🗺️ Google Maps</a>`
+        : `<button class="popup-btn gmaps" onclick="alert('Modo sin internet activo.\nCoordenadas exactas para Google Maps:\n${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}')">📍 Ver Coord.</button>`;
+
+      return `
+        <div class="popup-box">
+          <span style="font-size:11px;font-weight:700;color:${meta.color}">${meta.label.toUpperCase()}</span>
+          <h3>${p.name}</h3>
+          <p><strong>📍 Dirección:</strong> ${p.address}</p>
+          <p><strong>🏘️ Sector:</strong> ${p.sector || 'Colina'}</p>
+          ${p.phone ? `<p><strong>📞 Teléfono:</strong> ${p.phone}</p>` : ''}
+          ${p.notes ? `<p style="color:#475569;margin-top:4px">${p.notes}</p>` : ''}
+          <p style="font-size:11px;color:#64748b;margin-top:4px">Coord: ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</p>
+          <div class="popup-actions">
+            ${mapsAction}
+            ${editBtns}
+          </div>
+        </div>
+      `;
+    }
+
+    function lookupOfflineInColina(queryText) {
+      const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const q = norm(queryText.trim());
+      if (!q) return null;
+
+      // 1. Coincidencia en los 102 establecimientos embebidos
+      const pMatch = places.find(p => norm(p.address).includes(q) || norm(p.name).includes(q));
+      if (pMatch) {
+        return { lat: pMatch.lat, lng: pMatch.lng, matched: `${pMatch.name} (${pMatch.address})` };
+      }
+
+      // 2. Coincidencia en red vial embebida
+      const rMatch = COLINA_OFFLINE_ROADS.find(r => norm(r.name).includes(q) || q.split(/\s+/).some(w => w.length > 3 && norm(r.name).includes(w)));
+      if (rMatch && rMatch.coords.length > 0) {
+        const mid = rMatch.coords[Math.floor(rMatch.coords.length / 2)];
+        return { lat: mid[0], lng: mid[1], matched: `${rMatch.name}, Colina (Referencia local offline)` };
+      }
+
+      // 3. Coincidencia en sectores embebidos
+      const sMatch = COLINA_OFFLINE_SECTORS.find(s => norm(s.name).includes(q) || q.includes(norm(s.name)));
+      if (sMatch) {
+        return { lat: sMatch.lat, lng: sMatch.lng, matched: `Sector ${sMatch.name}, Colina` };
+      }
+      return null;
+    }
+
+    async function lookupAddressInColina(addressText) {
+      if (HAS_LEAFLET && navigator.onLine !== false) {
+        const fullQuery = `${addressText}, Colina, Región Metropolitana, Chile`;
+        try {
+          const arcgisUrl = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=${encodeURIComponent(fullQuery)}&searchExtent=-70.82,-33.33,-70.58,-33.00&maxLocations=1&f=pjson`;
+          const res = await fetch(arcgisUrl);
+          const data = await res.json();
+          if (data.candidates && data.candidates.length > 0 && data.candidates[0].score >= 70) {
+            return {
+              lat: Number(data.candidates[0].location.y.toFixed(6)),
+              lng: Number(data.candidates[0].location.x.toFixed(6)),
+              matched: data.candidates[0].address
+            };
+          }
+        } catch (e) {}
+
+        try {
+          const osmUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=1&viewbox=-70.82,-33.00,-70.58,-33.33&bounded=1&q=${encodeURIComponent(fullQuery)}`;
+          const res = await fetch(osmUrl);
+          const data = await res.json();
+          if (data && data.length > 0) {
+            return {
+              lat: Number(parseFloat(data[0].lat).toFixed(6)),
+              lng: Number(parseFloat(data[0].lon).toFixed(6)),
+              matched: data[0].display_name
+            };
+          }
+        } catch (e) {}
+      }
+      return lookupOfflineInColina(addressText);
+    }
+
+    // =========================================================================
+    // CONTROLADOR DUAL: ONLINE LEAFLET + OFFLINE WEB MERCATOR CANVAS
+    // =========================================================================
+    let mapController = null;
+
+    if (HAS_LEAFLET) {
+      let markersLayer = L.layerGroup();
+      let currentMarkerMap = new Map();
+
+      const esriStreet = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: '&copy; Esri, HERE, Garmin, OpenStreetMap | Mapa Comunal Colina'
+      });
+      const cartoVoyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{y}/{x}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO | Mapa Comunal Colina'
+      });
+      const esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: '&copy; Esri World Imagery'
+      });
+
+      const offlineVectorGroup = L.layerGroup();
+      COLINA_OFFLINE_ROADS.forEach(r => {
+        const style = r.type === 'water'
+          ? { color: '#38bdf8', weight: 4, opacity: 0.75 }
+          : r.type === 'highway'
+          ? { color: '#f59e0b', weight: 4, opacity: 0.85 }
+          : r.type === 'primary'
+          ? { color: '#64748b', weight: 3, opacity: 0.8 }
+          : { color: '#94a3b8', weight: 2, opacity: 0.7 };
+        L.polyline(r.coords, style).bindTooltip(r.name).addTo(offlineVectorGroup);
+      });
+
+      const map = L.map('map', {
+        center: [-33.2050, -70.6765],
+        zoom: 15,
+        layers: [esriStreet]
+      });
+
+      const limiteUrbanoLayer = L.layerGroup();
+      const colinaBoundaryPoly = L.polygon(COLINA_URBAN_BOUNDARY, {
+        color: '#d93025',
+        weight: 3.5,
+        opacity: 0.92,
+        dashArray: '1, 7',
+        lineCap: 'round',
+        lineJoin: 'round',
+        fillColor: '#ea4335',
+        fillOpacity: 0.04,
+        interactive: true
+      }).bindPopup(`
+        <div class="popup-box">
+          <span style="font-size:11px;font-weight:700;color:#d93025">DELIMITACIÓN URBANA (GOOGLE MAPS)</span>
+          <h3>Límite Urbano de Colina</h3>
+          <p>Polígono de referencia del área urbana continua de Colina y Esmeralda (desde Peldehue al norte hasta Hacienda Porvenir / Ruta 57 al sur).</p>
+        </div>
+      `);
+      colinaBoundaryPoly.addTo(limiteUrbanoLayer);
+      limiteUrbanoLayer.addTo(map);
+
+      const sectorElColoradoLayer = L.layerGroup();
+      const sectorElColoradoPoly = L.polygon(SECTOR_EL_COLORADO_DATA.poligonosManuales['Sector El Colorado'], {
+        color: '#0d9488',
+        weight: 3,
+        opacity: 0.95,
+        dashArray: '6, 5',
+        lineCap: 'round',
+        lineJoin: 'round',
+        fillColor: '#14b8a6',
+        fillOpacity: 0.14,
+        interactive: true
+      });
+      sectorElColoradoPoly.on('popupopen', () => {
+        sectorElColoradoPoly.setPopupContent(buildColoradoPopupHTML());
+      });
+      sectorElColoradoPoly.bindPopup(buildColoradoPopupHTML());
+      sectorElColoradoPoly.addTo(sectorElColoradoLayer);
+
+      let coloradoVertexMarkers = [];
+      function rebuildColoradoVertexMarkers() {
+        coloradoVertexMarkers.forEach(m => sectorElColoradoLayer.removeLayer(m));
+        coloradoVertexMarkers = [];
+        SECTOR_EL_COLORADO_DATA.vertices.forEach((v, idx) => {
+          const size = isUnlocked ? 13 : 10;
+          const vIcon = L.divIcon({
+            className: '',
+            html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${isUnlocked ? '#f59e0b' : '#0d9488'};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.45);cursor:${isUnlocked ? 'move' : 'pointer'}"></div>`,
+            iconSize: [size, size],
+            iconAnchor: [size / 2, size / 2]
+          });
+          const vm = L.marker([v.lat, v.lng], {
+            icon: vIcon,
+            draggable: isUnlocked,
+            zIndexOffset: 500
+          });
+          vm.bindTooltip(`${v.id}: ${v.referencia}${isUnlocked ? ' (Arrastrar para ajustar)' : ''}`, { direction: 'top' });
+          vm.on('drag', e => {
+            const pos = e.target.getLatLng();
+            SECTOR_EL_COLORADO_DATA.vertices[idx].lat = Number(pos.lat.toFixed(6));
+            SECTOR_EL_COLORADO_DATA.vertices[idx].lng = Number(pos.lng.toFixed(6));
+            const ring = SECTOR_EL_COLORADO_DATA.vertices.map(pt => [pt.lat, pt.lng]);
+            sectorElColoradoPoly.setLatLngs(ring);
+          });
+          vm.on('dragend', () => {
+            syncColoradoPolygon();
+            sectorElColoradoPoly.setPopupContent(buildColoradoPopupHTML());
+          });
+          vm.addTo(sectorElColoradoLayer);
+          coloradoVertexMarkers.push(vm);
+        });
+      }
+      rebuildColoradoVertexMarkers();
+
+      sectorElColoradoLayer.addTo(map);
+
+      const sectorChacabucoLayer = L.layerGroup();
+      const sectorChacabucoPoly = L.polygon(SECTOR_CHACABUCO_DATA.poligonosManuales['Sector Chacabuco'], {
+        color: '#ea580c',
+        weight: 3,
+        opacity: 0.95,
+        dashArray: '7, 5',
+        lineCap: 'round',
+        lineJoin: 'round',
+        fillColor: '#f97316',
+        fillOpacity: 0.14,
+        interactive: true
+      });
+      sectorChacabucoPoly.on('popupopen', () => {
+        sectorChacabucoPoly.setPopupContent(buildChacabucoPopupHTML());
+      });
+      sectorChacabucoPoly.bindPopup(buildChacabucoPopupHTML());
+      sectorChacabucoPoly.addTo(sectorChacabucoLayer);
+
+      let chacabucoVertexMarkers = [];
+      function rebuildChacabucoVertexMarkers() {
+        chacabucoVertexMarkers.forEach(m => sectorChacabucoLayer.removeLayer(m));
+        chacabucoVertexMarkers = [];
+        SECTOR_CHACABUCO_DATA.vertices.forEach((v, idx) => {
+          const size = isUnlocked ? 13 : 10;
+          const vIcon = L.divIcon({
+            className: '',
+            html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${isUnlocked ? '#f59e0b' : '#ea580c'};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.45);cursor:${isUnlocked ? 'move' : 'pointer'}"></div>`,
+            iconSize: [size, size],
+            iconAnchor: [size / 2, size / 2]
+          });
+          const vm = L.marker([v.lat, v.lng], {
+            icon: vIcon,
+            draggable: isUnlocked,
+            zIndexOffset: 500
+          });
+          vm.bindTooltip(`${v.id}: ${v.referencia}${isUnlocked ? ' (Arrastrar para ajustar)' : ''}`, { direction: 'top' });
+          vm.on('drag', e => {
+            const pos = e.target.getLatLng();
+            SECTOR_CHACABUCO_DATA.vertices[idx].lat = Number(pos.lat.toFixed(6));
+            SECTOR_CHACABUCO_DATA.vertices[idx].lng = Number(pos.lng.toFixed(6));
+            const ring = SECTOR_CHACABUCO_DATA.vertices.map(pt => [pt.lat, pt.lng]);
+            sectorChacabucoPoly.setLatLngs(ring);
+          });
+          vm.on('dragend', () => {
+            syncChacabucoPolygon();
+            sectorChacabucoPoly.setPopupContent(buildChacabucoPopupHTML());
+          });
+          vm.addTo(sectorChacabucoLayer);
+          chacabucoVertexMarkers.push(vm);
+        });
+      }
+      rebuildChacabucoVertexMarkers();
+      sectorChacabucoLayer.addTo(map);
+
+      L.control.layers(
+        {
+          'Esri Calles': esriStreet,
+          'Carto Calles (Claro)': cartoVoyager,
+          'Satélite': esriSat,
+          'Red Vial Local (Offline)': offlineVectorGroup
+        },
+        {
+          'Límite Urbano Colina (Google Maps)': limiteUrbanoLayer,
+          'Sector 3 - El Colorado (PRCC)': sectorElColoradoLayer,
+          'Sector Chacabuco (Norte)': sectorChacabucoLayer
+        }
+      ).addTo(map);
+      markersLayer.addTo(map);
+
+      map.on('click', e => {
+        if (addingMode) {
+          addingMode = false;
+          createNewPlaceAt(e.latlng.lat, e.latlng.lng);
+          return;
+        }
+        leaveLocation();
+      });
+
+      mapController = {
+        fitBoundary() {
+          map.fitBounds(colinaBoundaryPoly.getBounds(), { padding: [24, 24] });
+        },
+        fitColorado() {
+          map.fitBounds(sectorElColoradoPoly.getBounds(), { padding: [36, 36] });
+          sectorElColoradoPoly.openPopup();
+        },
+        fitChacabuco() {
+          map.fitBounds(sectorChacabucoPoly.getBounds(), { padding: [36, 36] });
+          sectorChacabucoPoly.openPopup();
+        },
+        focusPlace(p, markerRef) {
+          const m = markerRef || currentMarkerMap.get(p.id);
+          map.setView([p.lat, p.lng], 17);
+          if (m) {
+            m.openPopup();
+          } else {
+            enterLocation(p.id);
+          }
+        },
+        ensureVisibleWithSidebar(placeId) {
+          if (window.innerWidth <= 768) return;
+          const m = currentMarkerMap.get(placeId);
+          if (!m) return;
+          const pt = map.latLngToContainerPoint(m.getLatLng());
+          if (pt.x < 450) {
+            map.panBy([-(450 - pt.x), 0], { animate: true });
+          }
+        },
+        closeActivePopup() {
+          map.closePopup();
+        },
+        showStreetSearchPin(lat, lng, val, matched) {
+          if (streetPin) map.removeLayer(streetPin);
+          const safeLabel = val.replace(/'/g, "\\'");
+          const safeAddr = matched.replace(/'/g, "\\'");
+          streetPin = L.marker([lat, lng]).addTo(map)
+            .bindPopup(`
+              <div class="popup-box">
+                <strong>📍 Ubicación encontrada:</strong><br>${matched}<br>
+                <small style="color:#64748b">${lat}, ${lng}</small>
+                <div class="popup-actions">
+                  <button class="popup-btn" onclick="saveStreetPinAsPlace(${lat}, ${lng}, '${safeLabel}', '${safeAddr}')">+ Guardar con Ícono Aquí</button>
+                </div>
+              </div>
+            `)
+            .openPopup();
+          map.setView([lat, lng], 17);
+        },
+        clearStreetSearchPin() {
+          if (streetPin) { map.removeLayer(streetPin); streetPin = null; }
+        },
+        renderMap(filtered) {
+          markersLayer.clearLayers();
+          const markerMap = new Map();
+          filtered.forEach(p => {
+            const meta = CAT_META[p.category] || CAT_META.colegio;
+            const icon = L.divIcon({
+              className: '',
+              html: `<div class="custom-pin" style="background:${meta.color}">${meta.icon}</div>`,
+              iconSize: [26, 26],
+              iconAnchor: [13, 13]
+            });
+            const marker = L.marker([p.lat, p.lng], { icon, draggable: isUnlocked });
+            marker.on('dragend', e => {
+              const pos = e.target.getLatLng();
+              p.lat = Number(pos.lat.toFixed(6));
+              p.lng = Number(pos.lng.toFixed(6));
+              save();
+              render();
+            });
+            marker.on('popupopen', () => enterLocation(p.id));
+            marker.on('popupclose', () => leaveLocation(p.id));
+            marker.bindPopup(buildPopupHTML(p, meta));
+            marker.addTo(markersLayer);
+            markerMap.set(p.id, marker);
+          });
+          currentMarkerMap = markerMap;
+          if (typeof rebuildColoradoVertexMarkers === 'function') {
+            sectorElColoradoPoly.setLatLngs(SECTOR_EL_COLORADO_DATA.poligonosManuales['Sector El Colorado']);
+            sectorElColoradoPoly.setPopupContent(buildColoradoPopupHTML());
+            rebuildColoradoVertexMarkers();
+          }
+          if (typeof rebuildChacabucoVertexMarkers === 'function') {
+            sectorChacabucoPoly.setLatLngs(SECTOR_CHACABUCO_DATA.poligonosManuales['Sector Chacabuco']);
+            sectorChacabucoPoly.setPopupContent(buildChacabucoPopupHTML());
+            rebuildChacabucoVertexMarkers();
+          }
+          return markerMap;
+        }
+      };
+    } else {
+      // --- MODO 100% OFFLINE (SIN INTERNET): MOTOR WEB MERCATOR HTML5 CANVAS ---
+      const mapEl = document.getElementById('map');
+      mapEl.innerHTML = `
+        <canvas id="offlineCanvas" style="width:100%;height:100%;display:block;cursor:grab"></canvas>
+        <div id="offlineZoomBox">
+          <button id="offZoomIn" title="Acercar">+</button>
+          <button id="offZoomOut" title="Alejar">−</button>
+        </div>
+        <div id="offlinePopup">
+          <button id="offlinePopupClose">✕</button>
+          <div id="offlinePopupBody"></div>
+        </div>
+        <div id="offlineScale">Escala</div>
+      `;
+
+      const canvas = document.getElementById('offlineCanvas');
+      const ctx = canvas.getContext('2d');
+      const popupEl = document.getElementById('offlinePopup');
+      const popupBody = document.getElementById('offlinePopupBody');
+      const scaleEl = document.getElementById('offlineScale');
+
+      let centerLat = -33.2050;
+      let centerLng = -70.6765;
+      let zoom = 15;
+      let currentFiltered = [];
+      let selectedPlace = null;
+      let tempSearchMarker = null;
+      let isDraggingMap = false;
+      let draggingPlace = null;
+      let draggingColoradoVertex = null;
+      let draggingChacabucoVertex = null;
+      let dragStartX = 0, dragStartY = 0, dragMoved = false;
+
+      function latToMercY(lat) {
+        const rad = lat * Math.PI / 180;
+        return Math.log(Math.tan(Math.PI / 4 + rad / 2)) * 180 / Math.PI;
+      }
+      function mercYToLat(my) {
+        const rad = my * Math.PI / 180;
+        return (2 * Math.atan(Math.exp(rad)) - Math.PI / 2) * 180 / Math.PI;
+      }
+      function degPerPx() {
+        return 360 / (256 * Math.pow(2, zoom));
+      }
+      function latLngToScreen(lat, lng) {
+        const dpp = degPerPx();
+        const x = canvas.width / 2 + (lng - centerLng) / dpp;
+        const y = canvas.height / 2 - (latToMercY(lat) - latToMercY(centerLat)) / dpp;
+        return { x, y };
+      }
+      function screenToLatLng(x, y) {
+        const dpp = degPerPx();
+        const lng = centerLng + (x - canvas.width / 2) * dpp;
+        const my = latToMercY(centerLat) - (y - canvas.height / 2) * dpp;
+        return { lat: mercYToLat(my), lng };
+      }
+
+      function resizeCanvas() {
+        canvas.width = mapEl.clientWidth;
+        canvas.height = mapEl.clientHeight;
+        drawOfflineMap();
+      }
+      window.addEventListener('resize', resizeCanvas);
+
+      function updateScaleBar() {
+        const metersPerPx = (40075016.686 * Math.cos(centerLat * Math.PI / 180)) / (256 * Math.pow(2, zoom));
+        const dist100 = metersPerPx * 100;
+        scaleEl.textContent = dist100 >= 1000
+          ? `Mapa Offline • ${(dist100 / 1000).toFixed(2)} km (Zoom ${zoom})`
+          : `Mapa Offline • ${Math.round(dist100)} m (Zoom ${zoom})`;
+      }
+
+      function drawOfflineMap() {
+        if (!canvas.width || !canvas.height) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#efeae1';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.lineWidth = 1;
+        const step = 80;
+        for (let gx = (canvas.width / 2) % step; gx < canvas.width; gx += step) {
+          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, canvas.height); ctx.stroke();
+        }
+        for (let gy = (canvas.height / 2) % step; gy < canvas.height; gy += step) {
+          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(canvas.width, gy); ctx.stroke();
+        }
+
+        // Límite Urbano de Colina
+        if (COLINA_URBAN_BOUNDARY.length > 0) {
+          ctx.save();
+          ctx.beginPath();
+          COLINA_URBAN_BOUNDARY.forEach((pt, idx) => {
+            const s = latLngToScreen(pt[0], pt[1]);
+            if (idx === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(234, 67, 53, 0.05)';
+          ctx.fill();
+          ctx.strokeStyle = '#d93025';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([2, 6]);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Polígono Sector 3 - El Colorado (PRCC 12 vértices)
+        const coloradoRing = SECTOR_EL_COLORADO_DATA.poligonosManuales['Sector El Colorado'];
+        if (coloradoRing && coloradoRing.length > 0) {
+          ctx.save();
+          ctx.beginPath();
+          coloradoRing.forEach((pt, idx) => {
+            const s = latLngToScreen(pt[0], pt[1]);
+            if (idx === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(20, 184, 166, 0.14)';
+          ctx.fill();
+          ctx.strokeStyle = '#0d9488';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([6, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          if (zoom >= 13) {
+            SECTOR_EL_COLORADO_DATA.vertices.forEach(v => {
+              const vs = latLngToScreen(v.lat, v.lng);
+              ctx.beginPath();
+              ctx.arc(vs.x, vs.y, isUnlocked ? 5 : 3.5, 0, Math.PI * 2);
+              ctx.fillStyle = isUnlocked ? '#f59e0b' : '#0d9488';
+              ctx.fill();
+              ctx.lineWidth = 1.4;
+              ctx.strokeStyle = '#ffffff';
+              ctx.stroke();
+            });
+          }
+          ctx.restore();
+        }
+
+        // Polígono Sector Chacabuco (Norte)
+        const chacabucoRing = SECTOR_CHACABUCO_DATA.poligonosManuales['Sector Chacabuco'];
+        if (chacabucoRing && chacabucoRing.length > 0) {
+          ctx.save();
+          ctx.beginPath();
+          chacabucoRing.forEach((pt, idx) => {
+            const s = latLngToScreen(pt[0], pt[1]);
+            if (idx === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.14)';
+          ctx.fill();
+          ctx.strokeStyle = '#ea580c';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([7, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          if (zoom >= 13) {
+            SECTOR_CHACABUCO_DATA.vertices.forEach(v => {
+              const vs = latLngToScreen(v.lat, v.lng);
+              ctx.beginPath();
+              ctx.arc(vs.x, vs.y, isUnlocked ? 5 : 3.5, 0, Math.PI * 2);
+              ctx.fillStyle = isUnlocked ? '#f59e0b' : '#ea580c';
+              ctx.fill();
+              ctx.lineWidth = 1.4;
+              ctx.strokeStyle = '#ffffff';
+              ctx.stroke();
+            });
+          }
+          ctx.restore();
+        }
+
+        // Red Vial y Río Colina
+        COLINA_OFFLINE_ROADS.forEach(road => {
+          if (!road.coords || road.coords.length < 2) return;
+          ctx.save();
+          ctx.beginPath();
+          road.coords.forEach((pt, idx) => {
+            const s = latLngToScreen(pt[0], pt[1]);
+            if (idx === 0) ctx.moveTo(s.x, s.y);
+            else ctx.lineTo(s.x, s.y);
+          });
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          if (road.type === 'water') {
+            ctx.strokeStyle = '#7dd3fc';
+            ctx.lineWidth = zoom >= 15 ? 7 : 4;
+          } else if (road.type === 'highway') {
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = zoom >= 15 ? 7 : 4;
+          } else if (road.type === 'primary') {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = zoom >= 15 ? 6 : 3.5;
+          } else {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = zoom >= 15 ? 4 : 2;
+          }
+          ctx.stroke();
+
+          if (road.type !== 'water' && zoom >= 14) {
+            ctx.strokeStyle = road.type === 'highway' ? '#d97706' : '#cbd5e1';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+
+          if (zoom >= 15 && road.type !== 'water') {
+            const mid = road.coords[Math.floor(road.coords.length / 2)];
+            const ms = latLngToScreen(mid[0], mid[1]);
+            if (ms.x > 40 && ms.x < canvas.width - 40 && ms.y > 40 && ms.y < canvas.height - 40) {
+              ctx.font = '600 10px Segoe UI, sans-serif';
+              ctx.fillStyle = '#475569';
+              ctx.textAlign = 'center';
+              ctx.fillText(road.name, ms.x, ms.y - 6);
+            }
+          }
+          ctx.restore();
+        });
+
+        // Etiquetas de Sectores
+        COLINA_OFFLINE_SECTORS.forEach(sec => {
+          const s = latLngToScreen(sec.lat, sec.lng);
+          if (s.x < -50 || s.x > canvas.width + 50 || s.y < -50 || s.y > canvas.height + 50) return;
+          ctx.save();
+          ctx.font = '700 11px Segoe UI, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.fillText(sec.name, s.x + 1, s.y + 1);
+          ctx.fillStyle = '#334155';
+          ctx.fillText(sec.name, s.x, s.y);
+          ctx.restore();
+        });
+
+        // Pin temporal de búsqueda de calle
+        if (tempSearchMarker) {
+          const s = latLngToScreen(tempSearchMarker.lat, tempSearchMarker.lng);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 12, 0, Math.PI * 2);
+          ctx.fillStyle = '#0284c7';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#fff';
+          ctx.stroke();
+          ctx.fillStyle = '#fff';
+          ctx.font = '12px Segoe UI, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('📍', s.x, s.y);
+          ctx.restore();
+        }
+
+        // Pines de Establecimientos
+        currentFiltered.forEach(p => {
+          const s = latLngToScreen(p.lat, p.lng);
+          if (s.x < -30 || s.x > canvas.width + 30 || s.y < -30 || s.y > canvas.height + 30) return;
+          const meta = CAT_META[p.category] || CAT_META.colegio;
+          const isSel = selectedPlace && selectedPlace.id === p.id;
+          const radius = isSel ? 16 : 13;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = meta.color;
+          ctx.shadowColor = 'rgba(0,0,0,0.35)';
+          ctx.shadowBlur = 5;
+          ctx.shadowOffsetY = 2;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.lineWidth = isSel ? 3.5 : 2.5;
+          ctx.strokeStyle = isSel ? '#fde047' : '#ffffff';
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '12px Segoe UI Emoji, Segoe UI, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(meta.icon, s.x, s.y + 0.5);
+          ctx.restore();
+        });
+
+        updateScaleBar();
+        positionOfflinePopup();
+      }
+
+      function positionOfflinePopup() {
+        if (!selectedPlace || popupEl.style.display === 'none') return;
+        const s = latLngToScreen(selectedPlace.lat, selectedPlace.lng);
+        const minLeft = (document.body.classList.contains('sidebar-open') && window.innerWidth > 768) ? 422 : 12;
+        const left = Math.min(Math.max(minLeft, s.x - 130), Math.max(minLeft, canvas.width - 310));
+        const top = Math.min(Math.max(58, s.y - 195), Math.max(58, canvas.height - 210));
+        popupEl.style.left = left + 'px';
+        popupEl.style.top = top + 'px';
+      }
+
+      function openOfflinePopup(p) {
+        selectedPlace = p;
+        const meta = CAT_META[p.category] || CAT_META.colegio;
+        popupBody.innerHTML = buildPopupHTML(p, meta);
+        popupEl.style.display = 'block';
+        if (p.id) {
+          enterLocation(p.id);
+        }
+        drawOfflineMap();
+      }
+
+      function closeOfflinePopupOnly() {
+        const prevId = selectedPlace ? selectedPlace.id : null;
+        popupEl.style.display = 'none';
+        selectedPlace = null;
+        if (prevId) {
+          leaveLocation(prevId);
+        }
+        drawOfflineMap();
+      }
+
+      document.getElementById('offlinePopupClose').onclick = () => {
+        closeOfflinePopupOnly();
+      };
+
+      document.getElementById('offZoomIn').onclick = () => {
+        zoom = Math.min(18, zoom + 1);
+        drawOfflineMap();
+      };
+      document.getElementById('offZoomOut').onclick = () => {
+        zoom = Math.max(11, zoom - 1);
+        drawOfflineMap();
+      };
+
+      function findHitPlace(mx, my) {
+        for (let i = currentFiltered.length - 1; i >= 0; i--) {
+          const p = currentFiltered[i];
+          const s = latLngToScreen(p.lat, p.lng);
+          if (Math.hypot(mx - s.x, my - s.y) <= 15) return p;
+        }
+        return null;
+      }
+
+      canvas.addEventListener('mousedown', e => {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        dragStartX = mx;
+        dragStartY = my;
+        dragMoved = false;
+
+        if (isUnlocked) {
+          const hit = findHitPlace(mx, my);
+          if (hit) {
+            draggingPlace = hit;
+            canvas.style.cursor = 'move';
+            return;
+          }
+          for (let i = 0; i < SECTOR_EL_COLORADO_DATA.vertices.length; i++) {
+            const v = SECTOR_EL_COLORADO_DATA.vertices[i];
+            const vs = latLngToScreen(v.lat, v.lng);
+            if (Math.hypot(mx - vs.x, my - vs.y) <= 10) {
+              draggingColoradoVertex = v;
+              canvas.style.cursor = 'move';
+              return;
+            }
+          }
+          for (let i = 0; i < SECTOR_CHACABUCO_DATA.vertices.length; i++) {
+            const v = SECTOR_CHACABUCO_DATA.vertices[i];
+            const vs = latLngToScreen(v.lat, v.lng);
+            if (Math.hypot(mx - vs.x, my - vs.y) <= 10) {
+              draggingChacabucoVertex = v;
+              canvas.style.cursor = 'move';
+              return;
+            }
+          }
+        }
+        isDraggingMap = true;
+        canvas.style.cursor = 'grabbing';
+      });
+
+      window.addEventListener('mousemove', e => {
+        if (!isDraggingMap && !draggingPlace && !draggingColoradoVertex && !draggingChacabucoVertex) return;
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        if (Math.hypot(mx - dragStartX, my - dragStartY) > 3) dragMoved = true;
+
+        if (draggingPlace) {
+          const ll = screenToLatLng(mx, my);
+          draggingPlace.lat = Number(ll.lat.toFixed(6));
+          draggingPlace.lng = Number(ll.lng.toFixed(6));
+          drawOfflineMap();
+          return;
+        }
+
+        if (draggingColoradoVertex) {
+          const ll = screenToLatLng(mx, my);
+          draggingColoradoVertex.lat = Number(ll.lat.toFixed(6));
+          draggingColoradoVertex.lng = Number(ll.lng.toFixed(6));
+          SECTOR_EL_COLORADO_DATA.poligonosManuales['Sector El Colorado'] = SECTOR_EL_COLORADO_DATA.vertices.map(v => [v.lat, v.lng]);
+          drawOfflineMap();
+          return;
+        }
+
+        if (draggingChacabucoVertex) {
+          const ll = screenToLatLng(mx, my);
+          draggingChacabucoVertex.lat = Number(ll.lat.toFixed(6));
+          draggingChacabucoVertex.lng = Number(ll.lng.toFixed(6));
+          SECTOR_CHACABUCO_DATA.poligonosManuales['Sector Chacabuco'] = SECTOR_CHACABUCO_DATA.vertices.map(v => [v.lat, v.lng]);
+          drawOfflineMap();
+          return;
+        }
+
+        if (isDraggingMap) {
+          const dx = mx - dragStartX;
+          const dy = my - dragStartY;
+          dragStartX = mx;
+          dragStartY = my;
+          const dpp = degPerPx();
+          centerLng -= dx * dpp;
+          centerLat = mercYToLat(latToMercY(centerLat) + dy * dpp);
+          drawOfflineMap();
+        }
+      });
+
+      window.addEventListener('mouseup', e => {
+        if (draggingPlace) {
+          draggingPlace = null;
+          canvas.style.cursor = 'grab';
+          save();
+          render();
+          return;
+        }
+        if (draggingColoradoVertex) {
+          draggingColoradoVertex = null;
+          canvas.style.cursor = 'grab';
+          syncColoradoPolygon();
+          drawOfflineMap();
+          return;
+        }
+        if (draggingChacabucoVertex) {
+          draggingChacabucoVertex = null;
+          canvas.style.cursor = 'grab';
+          syncChacabucoPolygon();
+          drawOfflineMap();
+          return;
+        }
+        if (isDraggingMap) {
+          isDraggingMap = false;
+          canvas.style.cursor = 'grab';
+          if (!dragMoved) {
+            const rect = canvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            if (addingMode) {
+              addingMode = false;
+              const ll = screenToLatLng(mx, my);
+              createNewPlaceAt(ll.lat, ll.lng);
+              return;
+            }
+            const hit = findHitPlace(mx, my);
+            if (hit) {
+              openOfflinePopup(hit);
+            } else if (selectedPlace) {
+              closeOfflinePopupOnly();
+            }
+          }
+        }
+      });
+
+      canvas.addEventListener('wheel', e => {
+        e.preventDefault();
+        zoom = e.deltaY < 0 ? Math.min(18, zoom + 1) : Math.max(11, zoom - 1);
+        drawOfflineMap();
+      }, { passive: false });
+
+      resizeCanvas();
+
+      mapController = {
+        fitBoundary() {
+          centerLat = -33.2045;
+          centerLng = -70.6780;
+          zoom = 13;
+          drawOfflineMap();
+        },
+        fitColorado() {
+          centerLat = SECTOR_EL_COLORADO_DATA.centroide.lat;
+          centerLng = SECTOR_EL_COLORADO_DATA.centroide.lng;
+          zoom = 15;
+          drawOfflineMap();
+        },
+        fitChacabuco() {
+          centerLat = SECTOR_CHACABUCO_DATA.centroide.lat;
+          centerLng = SECTOR_CHACABUCO_DATA.centroide.lng;
+          zoom = 15;
+          drawOfflineMap();
+        },
+        focusPlace(p) {
+          centerLat = p.lat;
+          centerLng = p.lng;
+          zoom = 16;
+          openOfflinePopup(p);
+        },
+        ensureVisibleWithSidebar(placeId) {
+          if (window.innerWidth <= 768) return;
+          const p = currentFiltered.find(x => x.id === placeId);
+          if (!p) return;
+          const s = latLngToScreen(p.lat, p.lng);
+          if (s.x < 450) {
+            centerLng -= (450 - s.x) * degPerPx();
+            drawOfflineMap();
+          }
+        },
+        closeActivePopup() {
+          popupEl.style.display = 'none';
+          selectedPlace = null;
+          drawOfflineMap();
+        },
+        showStreetSearchPin(lat, lng, val, matched) {
+          tempSearchMarker = { lat, lng, label: val, matched };
+          centerLat = lat;
+          centerLng = lng;
+          zoom = 16;
+          const safeLabel = val.replace(/'/g, "\\'");
+          const safeAddr = matched.replace(/'/g, "\\'");
+          popupBody.innerHTML = `
+            <div class="popup-box">
+              <strong>📍 Ubicación encontrada (Offline):</strong><br>${matched}<br>
+              <small style="color:#64748b">${lat}, ${lng}</small>
+              <div class="popup-actions">
+                <button class="popup-btn" onclick="saveStreetPinAsPlace(${lat}, ${lng}, '${safeLabel}', '${safeAddr}')">+ Guardar con Ícono Aquí</button>
+              </div>
+            </div>
+          `;
+          selectedPlace = { lat, lng };
+          popupEl.style.display = 'block';
+          drawOfflineMap();
+        },
+        clearStreetSearchPin() {
+          tempSearchMarker = null;
+          popupEl.style.display = 'none';
+          drawOfflineMap();
+        },
+        renderMap(filtered) {
+          currentFiltered = filtered;
+          drawOfflineMap();
+          return new Map();
+        }
+      };
+    }
+
+    // =========================================================================
+    // CONTROLES COMUNES (SIDEBAR, FILTROS, EDICIÓN, EXPORTACIÓN)
+    // =========================================================================
+    document.getElementById('btnToggleSidebar').onclick = () => {
+      const currentlyOpen = sidebarPinned || activeLocationId !== null;
+      if (currentlyOpen) {
+        hideSidebarCompletely();
+      } else {
+        sidebarPinned = true;
+        updateSidebarState();
+      }
+    };
+
+    document.getElementById('btnCloseSidebar').onclick = () => {
+      hideSidebarCompletely();
+    };
+
+    document.getElementById('btnPinPanel').onclick = () => {
+      sidebarPinned = true;
+      updateSidebarState();
+    };
+
+    document.getElementById('btnFitBoundary').onclick = () => mapController.fitBoundary();
+    document.getElementById('btnFitColorado').onclick = () => mapController.fitColorado();
+    document.getElementById('btnFitChacabuco').onclick = () => mapController.fitChacabuco();
+
+    document.getElementById('btnStreetSearch').onclick = async () => {
+      const val = document.getElementById('streetSearchInput').value.trim();
+      if (!val) return;
+      const found = await lookupAddressInColina(val);
+      if (found) {
+        mapController.showStreetSearchPin(found.lat, found.lng, val, found.matched);
+      } else {
+        alert('No se encontró esa calle o sector en Colina. Prueba escribiendo el nombre de una calle principal (ej: Concepción, Fontt, Esmeralda, Aconcagua, Ruiz Tagle).');
+      }
+    };
+
+    document.getElementById('streetSearchInput').onkeydown = e => {
+      if (e.key === 'Enter') document.getElementById('btnStreetSearch').click();
+    };
+
+    function render() {
+      const listEl = document.getElementById('placeList');
+      listEl.innerHTML = '';
+
+      const q = searchTerm.trim().toLowerCase();
+      const filtered = places.filter(p => {
+        const matchCat = currentCat === 'all' || p.category === currentCat;
+        const matchText = !q ||
+          p.name.toLowerCase().includes(q) ||
+          p.address.toLowerCase().includes(q) ||
+          (p.sector && p.sector.toLowerCase().includes(q));
+        return matchCat && matchText;
+      });
+
+      document.getElementById('countLabel').textContent = `Mostrando ${filtered.length} de ${places.length} establecimientos`;
+      const markerMap = mapController.renderMap(filtered);
+
+      filtered.forEach(p => {
+        const meta = CAT_META[p.category] || CAT_META.colegio;
+        const card = document.createElement('div');
+        card.className = 'place-card' + (p.id === activeLocationId ? ' selected-card' : '');
+        card.dataset.id = p.id;
+        card.innerHTML = `
+          <span class="badge" style="background:${meta.color}22;color:${meta.color}">${meta.icon} ${meta.label}</span>
+          <div class="place-title">${p.name}</div>
+          <div class="place-addr">📍 ${p.address}</div>
+          <div class="place-meta">
+            <span>${p.sector || 'Colina'}</span>
+            <span>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</span>
+          </div>
+        `;
+        card.onclick = () => mapController.focusPlace(p, markerMap.get(p.id));
+        listEl.appendChild(card);
+      });
+
+      updateSidebarState();
+    }
+
+    function createNewPlaceAt(lat, lng) {
+      const name = prompt('Nombre del establecimiento:');
+      if (!name) return;
+      const cat = prompt('Categoría (salud, liceo, colegio, jardin, salacuna, club, transporte, plaza, iglesia):', 'colegio');
+      const address = prompt('Dirección exacta:', 'Colina');
+      const sector = prompt('Sector:', 'Colina Centro');
+      places.push({
+        id: 'custom-' + Date.now(),
+        name: name.trim(),
+        category: CAT_META[cat] ? cat : 'colegio',
+        address: (address || 'Colina').trim(),
+        sector: (sector || 'Colina').trim(),
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        phone: '',
+        estado: 'ok',
+        notes: 'Agregado manualmente.'
+      });
+      save();
+      render();
+    }
+
+    window.saveStreetPinAsPlace = (lat, lng, defaultName, matchedAddr) => {
+      if (!isUnlocked) {
+        alert('Primero presiona "🔒 Bloqueado" en el panel izquierdo para activar el modo edición.');
+        return;
+      }
+      const name = prompt('Nombre del establecimiento:', defaultName);
+      if (!name) return;
+      const cat = prompt('Categoría (salud, liceo, colegio, jardin, salacuna, club, transporte, plaza, iglesia):', 'colegio');
+      const address = prompt('Dirección exacta:', matchedAddr || 'Colina');
+      const sector = prompt('Sector:', 'Colina Centro');
+      places.push({
+        id: 'custom-' + Date.now(),
+        name: name.trim(),
+        category: CAT_META[cat] ? cat : 'colegio',
+        address: (address || 'Colina').trim(),
+        sector: (sector || 'Colina').trim(),
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        phone: '',
+        estado: 'ok',
+        gmapsUrl: `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`,
+        notes: 'Agregado desde el buscador del mapa.'
+      });
+      mapController.clearStreetSearchPin();
+      save();
+      render();
+    };
+
+    window.geocodePlace = async id => {
+      const p = places.find(x => x.id === id);
+      if (!p) return;
+      const found = await lookupAddressInColina(p.address);
+      if (found) {
+        p.lat = found.lat;
+        p.lng = found.lng;
+        save();
+        render();
+        mapController.focusPlace(p);
+        alert(`Ubicado sobre la calle:\n${found.matched}\n(${p.lat}, ${p.lng})`);
+      } else {
+        alert('No se encontró esa dirección exacta; arrastra el pin directamente a su cuadra en el mapa.');
+      }
+    };
+
+    window.editPlace = id => {
+      const p = places.find(x => x.id === id);
+      if (!p) return;
+      const name = prompt('Nombre del establecimiento:', p.name);
+      if (name === null) return;
+      const address = prompt('Dirección exacta:', p.address);
+      if (address === null) return;
+      const sector = prompt('Sector / Población:', p.sector || '');
+      const phone = prompt('Teléfono:', p.phone || '');
+      p.name = name.trim() || p.name;
+      p.address = address.trim() || p.address;
+      p.sector = (sector || '').trim();
+      p.phone = (phone || '').trim();
+      save();
+      render();
+    };
+
+    window.deletePlace = id => {
+      if (!confirm('¿Eliminar este establecimiento del mapa?')) return;
+      places = places.filter(x => x.id !== id);
+      if (activeLocationId === id) {
+        activeLocationId = null;
+      }
+      save();
+      render();
+    };
+
+    document.getElementById('btnLock').onclick = () => {
+      isUnlocked = !isUnlocked;
+      const btn = document.getElementById('btnLock');
+      btn.textContent = isUnlocked ? '🔓 Edición Activa' : '🔒 Bloqueado';
+      btn.classList.toggle('unlocked', isUnlocked);
+      document.getElementById('modeLabel').textContent = isUnlocked ? 'Arrastra pines o edita' : 'Modo lectura';
+      render();
+    };
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentCat = btn.dataset.cat;
+        render();
+      };
+    });
+
+    document.getElementById('searchInput').oninput = e => {
+      searchTerm = e.target.value;
+      render();
+    };
+
+    document.getElementById('btnAdd').onclick = () => {
+      if (!isUnlocked) {
+        alert('Primero presiona "🔒 Bloqueado" para activar el modo edición.');
+        return;
+      }
+      addingMode = true;
+      alert('Haz clic en el mapa en la ubicación exacta del nuevo establecimiento.');
+    };
+
+    document.getElementById('btnExport').onclick = () => {
+      const blob = new Blob([JSON.stringify(places, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'mapa_colina_auditado.json';
+      a.click();
+    };
+
+    document.getElementById('btnImport').onclick = () => document.getElementById('fileInput').click();
+    document.getElementById('fileInput').onchange = e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (Array.isArray(data)) {
+            places = data;
+            save();
+            render();
+          }
+        } catch (err) {
+          alert('Archivo JSON inválido.');
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    document.getElementById('btnReset').onclick = () => {
+      if (!confirm('¿Restaurar todos los establecimientos y el polígono Sector 3 - El Colorado a sus valores auditados?')) return;
+      places = structuredClone(INITIAL_PLACES);
+      SECTOR_EL_COLORADO_DATA = structuredClone(INITIAL_SECTOR_EL_COLORADO);
+      SECTOR_CHACABUCO_DATA = structuredClone(INITIAL_SECTOR_CHACABUCO);
+      try {
+        localStorage.removeItem(COLORADO_STORAGE_KEY);
+        localStorage.removeItem(CHACABUCO_STORAGE_KEY);
+      } catch (e) {}
+      activeLocationId = null;
+      save();
+      render();
+    };
+
+    render();
+  </script>
+</body>
+</html>
